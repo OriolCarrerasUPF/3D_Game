@@ -18,6 +18,14 @@
 // on inside cells), and a colonist present at a dome entrance is inside that dome
 // (current_dome), which the view hides and the dome popup lists.
 //
+// P07 (plan C5/C6): paid construction. A build order (PlaceBuilding, PlaceCorridorStrip)
+// is validated with the P05B rules plus the `enclosed` check and the cost, then pays and
+// places blueprints atomically. A blueprint of a dome or an exterior building blocks its
+// footprint at once; corridor and airlock blueprints stay walkable. One Engineer reserves
+// the construction slot, walks to a construction cell and adds progress only while
+// present; progress is kept when interrupted. On completion the P05B effects apply
+// (inside cells, door, rooms). Blueprints cannot be cancelled or refunded in the MVP.
+//
 // P06 (plan C6/C7): Hunger, Thirst and Oxygen decay and kill at 0; a need at or below
 // the threshold interrupts work for the best reachable service (eat/drink at Storage
 // entrances, suit refill in a powered airlock chamber while the base has oxygen); one
@@ -30,7 +38,8 @@
 //   2. every colonist: decay needs, mark deaths (releasing their slots);
 //   3. every colonist (colonist-ID order): validate work/service, interrupt work for an
 //      urgent need, choose a job or an idle spot, move, arrive;
-//   4. services (drinking, eating, suit refill) and building production (ID order).
+//   4. services (drinking, eating, suit refill), building production and construction
+//      progress (ID order); a building completed now becomes operational next tick.
 //   Commands are applied by Game before the ticks; outcomes arrive in P09.
 //
 // Theory reuse (T13): state machine with explicit states and transitions (C6.1),
@@ -55,6 +64,7 @@ struct WorkReservation
 {
 	BuildingId building = INVALID_BUILDING;
 	int slot = -1;
+	bool construction = false;   // P07: a construction slot of a blueprint, not an operating slot
 	bool active() const { return building != INVALID_BUILDING; }
 };
 
@@ -173,6 +183,7 @@ struct BuildingRecord
 	std::optional<std::size_t> deposit_index; // mines: the deposit inside the footprint
 
 	std::vector<ColonistId> slots;        // operating slot owners (INVALID_COLONIST = free)
+	std::vector<ColonistId> builders;     // P07: construction slot owners while a blueprint
 	float production_progress = 0.0f;     // work-seconds in the current cycle
 	long long cycles_completed = 0;
 	// P06 utilities, from this tick's snapshot.
@@ -201,7 +212,31 @@ struct PlacementResult
 	std::vector<Cell> inside_cells;
 	std::vector<DoorPortal> crossings;
 	std::optional<std::size_t> deposit_index;
+	ResourceAmounts cost;  // P07: paid when the blueprint is placed
 };
+
+// P07 corridor drag (plan P07 item 11): every dragged cell with its own validation, in
+// placement order (row by row from the start of the drag). Valid cells are checked as if
+// the earlier valid cells were already planned, so the strip grows from the network.
+struct CorridorStripPreview
+{
+	std::vector<Cell> cells;
+	std::vector<PlacementResult> results;   // parallel to cells
+	std::vector<Cell> valid_cells;          // the blueprints the order would create
+	ResourceAmounts cost;                   // of the valid cells only
+	bool affordable = false;                // the inventory pays the whole strip
+	bool valid = false;                     // at least one valid cell and affordable
+	std::string code;
+	std::string reason;                     // user-facing summary
+};
+
+// Cells of a dragged corridor strip (plan P07 item 11). The orientation is chosen by the
+// player (R in build mode): `along_x` runs the strip along X with its two lanes stacked in
+// Z, otherwise along Z with the lanes side by side in X. The strip runs from `start` to the
+// cursor projected on that axis, and the second lane goes to `side` (+1 / -1) of the first.
+// Placement order: row by row from `start`. At most max_corridor_drag_rows rows.
+std::vector<Cell> corridorDragCells(Cell start, Cell cursor, bool along_x, int side);
+constexpr int max_corridor_drag_rows = 40;
 
 class ColonySimulation
 {
@@ -243,8 +278,28 @@ public:
 	std::string describeBuilding(BuildingId id) const;
 
 	// Shared placement rules for any building with its origin (minimum corner of the
-	// rotated footprint) and quarter turns. Pure: nothing is changed.
-	PlacementResult validatePlacement(BuildingType type, Cell origin, int quarter_turns) const;
+	// rotated footprint) and quarter turns. Pure: nothing is changed. `pending_corridors`
+	// (P07 strips) are corridor cells planned earlier in the same order: they join the
+	// network and occupy their cells.
+	PlacementResult validatePlacement(BuildingType type, Cell origin, int quarter_turns,
+		const std::vector<Cell>* pending_corridors = nullptr) const;
+	// P07 player placement: validatePlacement plus the `enclosed` check and the cost. The
+	// preview and the PlaceBuilding command both call it.
+	PlacementResult validateConstruction(BuildingType type, Cell origin, int quarter_turns) const;
+	// P07 corridor drag preview; PlaceCorridorStrip places exactly its valid cells.
+	CorridorStripPreview previewCorridorStrip(Cell start, Cell cursor, bool along_x, int side) const;
+	// Plan C5 `enclosed` rule: after closing `closed` cells (new footprints/corridors), the
+	// outside cells that hold exterior targets (free deposits, exterior access cells, Exit
+	// Door aprons, colonists outside, plus `extra_targets`) must stay one connected outside
+	// region. Returns "" when they do, otherwise the user-facing reason.
+	std::string enclosureProblem(const std::vector<Cell>& closed, const std::vector<Cell>& extra_targets) const;
+
+	// ---- P07: construction ------------------------------------------------------------
+	// Cells an Engineer may build the blueprint from: walkable access cells outside its
+	// footprint; for a dome only its inside candidates when it has any (plan P07).
+	std::vector<Cell> constructionCells(const BuildingRecord& building) const;
+	int countReservedBuilders(const BuildingRecord& building) const;
+	int countPresentBuilders(const BuildingRecord& building) const;
 
 	// ---- P05B: base network and domes ----------------------------------------------
 	// A cell that a Corridor or an Exit Door (complete or planned) turns inside.
@@ -253,6 +308,11 @@ public:
 	bool isNetworkCell(Cell cell) const;
 	// The building whose footprint covers the cell, or nullptr.
 	const BuildingRecord* buildingAt(Cell cell) const;
+	// The mine (blueprint or complete) placed on scenario deposit `index`, or nullptr.
+	const BuildingRecord* mineOnDeposit(std::size_t index) const;
+	// "Iron Deposit" / "Copper Deposit" and the ore it gives.
+	static const char* depositLabel(DepositType type);
+	static ResourceType depositOre(DepositType type);
 	// True when the cell is the outside or inside cell of a registered door crossing.
 	bool isDoorCell(Cell cell) const;
 	// Access cells usable for work and services: every access cell of an exterior
@@ -278,6 +338,13 @@ public:
 	std::string serviceUnavailableReason(NeedType need) const;
 	static float needValue(const NeedValues& needs, NeedType need);
 	static const char* needLabel(NeedType need);   // "oxygen", "water", "food"
+
+	// ---- Development tools (F1 / F2) -----------------------------------------------
+	// Infinite resources: build orders cost nothing and are never refused for their cost
+	// (the inventory is not touched). Infinite needs: living colonists keep every need at
+	// 100, so no service is ever urgent. Both are off at start and on reset.
+	bool hasInfiniteResources() const { return infinite_resources; }
+	bool hasInfiniteNeeds() const { return infinite_needs; }
 
 	// Changes a colonist's role, releasing its work slot first (plan C6.1).
 	bool assignJob(ColonistId id, Job job, std::string& reason);
@@ -331,6 +398,10 @@ private:
 
 	// Work slots (plan C6/C6.1).
 	bool isWorkplaceFor(const BuildingRecord& building, Job job) const;
+	// P07: a blueprint whose construction role is `job` (slot availability not checked).
+	bool isConstructionSiteFor(const BuildingRecord& building, Job job) const;
+	// True while the colonist's reservation still names an owned, valid slot.
+	bool isReservationValid(const ColonistRecord& colonist) const;
 	// Empty string: the next cycle can run; otherwise the blocking reason.
 	std::string productionBlocker(const BuildingRecord& building, BuildingStatus* out_status = nullptr) const;
 	bool selectJob(ColonistRecord& colonist);
@@ -342,6 +413,13 @@ private:
 
 	// Buildings and production.
 	BuildingId addCompleteBuilding(BuildingType type, const PlacementResult& placement, int quarter_turns, Cell origin);
+	// P07: a paid blueprint (blocks a non-walkable footprint at once).
+	BuildingId addBlueprint(BuildingType type, const PlacementResult& placement, int quarter_turns, Cell origin);
+	// Completion effects (plan C5): rooms, blocked cells, inside cells, door; releases builders.
+	void completeBuilding(BuildingRecord& building);
+	void updateConstruction(BuildingRecord& building, float dt);
+	CommandResult placeBuilding(BuildingType type, Cell origin, int quarter_turns);
+	CommandResult placeCorridorStrip(Cell start, Cell cursor, bool along_x, int side);
 	void recomputeCapacity();
 	void updateProduction(BuildingRecord& building, float dt);
 
@@ -352,6 +430,8 @@ private:
 	std::vector<BuildingRecord> buildings;     // ascending BuildingId
 	Inventory inventory;
 	bool uses_cargo_capacity = true;
+	bool infinite_resources = false;   // dev tool (F1)
+	bool infinite_needs = false;       // dev tool (F2)
 	BuildingId next_building_id = 1;
 	std::uint64_t work_revision = 0;
 	UtilitySnapshot utilities;

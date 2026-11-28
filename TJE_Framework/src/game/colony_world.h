@@ -63,6 +63,21 @@ private:
 using DynamicViewId = std::uint32_t;
 constexpr DynamicViewId invalid_dynamic_view = 0;
 
+// P07 build-mode preview drawn on the ground: the footprint cells (or every dragged
+// corridor cell) coloured by validity, the access/entrance cells, a facing arrow, and for
+// corridors the arches and junction caps the valid cells would add (plan C5.2).
+struct PlacementPreview
+{
+	bool visible = false;
+	std::vector<Cell> valid_cells;
+	std::vector<Cell> invalid_cells;
+	std::vector<Cell> access_cells;
+	std::vector<Cell> new_corridor_cells;   // valid corridor cells (arch/junction preview)
+	bool show_arrow = false;
+	Cell arrow_cell;
+	int quarter_turns = 0;
+};
+
 // View layer of the colony (plan C1). Owns every render view: the static scene groups
 // from scene.json, dynamic views (colonists, later buildings and blueprints) addressed
 // by stable integer handles, the visual floor height and the overlay layers. It reads
@@ -99,11 +114,14 @@ public:
 	// Nearest building whose box (footprint x visual height) the ray hits (P05); equal
 	// distances resolve to the lowest BuildingId.
 	bool pickBuilding(const picking::Ray& ray, BuildingId& out_id, float& out_distance) const;
+	// Resource deposits still visible (no completed mine on them): 4 x 4 cells x rock height.
+	bool pickDeposit(const picking::Ray& ray, int& out_index, float& out_distance) const;
+	void setSelectedDeposit(int index) { selected_deposit = index; }
 
 	// ---- UI-driven markers (always visible, independent of the debug overlay) -----
 	void setSelectedColonist(ColonistId id) { selected_colonist = id; }
 	void setSelectedBuilding(BuildingId id) { selected_building = id; }
-	void setPlacementGhost(bool visible, Cell cell, bool valid, int quarter_turns);
+	void setPlacementPreview(const PlacementPreview& preview) { ghost = preview; }
 
 	// ---- Low-level dynamic views -------------------------------------------------
 	// The asset must already be loaded through AssetCatalog::loadReferencedAssets().
@@ -162,6 +180,7 @@ private:
 	};
 	struct BuildingView
 	{
+		bool complete = false;              // P07: a blueprint has no model, only the overlay
 		std::vector<DynamicViewId> views;   // one per buildings.json visual
 		Vector3 box_min;                    // world AABB for picking (footprint x height)
 		Vector3 box_max;
@@ -173,16 +192,11 @@ private:
 		OverlayPrimitive primitive = OverlayPrimitive::Triangles;
 		bool debug_only = true;
 	};
-	struct PlacementGhost
-	{
-		bool visible = false;
-		Cell cell;
-		bool valid = false;
-		int quarter_turns = 0;
-	};
 
 	void syncColonists(const ColonySimulation& simulation, float alpha);
 	void syncBuildings(const ColonySimulation& simulation);
+	// Deposit rocks of the static scene are hidden while a completed mine covers them.
+	void syncDepositRocks(const ColonySimulation& simulation);
 	// P05B: corridor walls, arches and junction caps (plan C5.2), rebuilt when the grid
 	// revision changes, plus the passage-axis offsets for colonists.
 	void syncCorridorPieces(const ColonySimulation& simulation);
@@ -191,7 +205,9 @@ private:
 	void rebuildNavigationOverlay(const NavigationGrid& grid);
 	void updateRouteOverlay(const ColonySimulation& simulation, float alpha);
 	void updateSelectionOverlay();
-	void updateGhostOverlay(const NavigationGrid& grid);
+	void updateGhostOverlay(const ColonySimulation& simulation);
+	// P07: blueprint footprints and their construction progress.
+	void updateBlueprintOverlay(const ColonySimulation& simulation);
 	void addCellQuad(std::vector<Vector3>& out, const NavigationGrid& grid, Cell cell, float inset, float lift) const;
 	void renderOverlay(Camera* camera);
 	std::unique_ptr<EntityMesh> makeView(const AssetDefinition& asset, const SemanticMaterial& material) const;
@@ -199,6 +215,24 @@ private:
 	const AssetCatalog* assets;
 	const GameDefinitions* definitions;
 	std::vector<std::unique_ptr<EntityMesh>> static_views;
+	struct DepositRock
+	{
+		EntityMesh* view = nullptr;        // static group that draws it
+		std::size_t index = 0;             // instance slot in that group
+		Matrix44 transform;                // placement transform from scene.json
+		float x = 0.0f;                    // world position (the deposit cell)
+		float z = 0.0f;
+		bool hidden = false;
+	};
+	std::vector<DepositRock> deposit_rocks;
+	struct DepositBox
+	{
+		Vector3 box_min;
+		Vector3 box_max;
+		bool pickable = false;
+	};
+	std::vector<DepositBox> deposit_boxes;   // one per scenario deposit, refreshed every frame
+	int selected_deposit = -1;
 	std::size_t instance_count = 0;
 	SurfaceHeightMap surface_heights;          // static scene + corridor/airlock floors
 	SurfaceHeightMap static_surface_heights;   // static scene only (restart)
@@ -215,7 +249,7 @@ private:
 	BuildingId selected_building = INVALID_BUILDING;
 	std::uint64_t overlay_revision = std::numeric_limits<std::uint64_t>::max();
 	ColonistId selected_colonist = INVALID_COLONIST;
-	PlacementGhost ghost;
+	PlacementPreview ghost;
 
 	std::map<std::string, OverlayLayer> overlay_layers;
 	bool debug_overlay_visible = false;

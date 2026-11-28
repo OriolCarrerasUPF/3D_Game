@@ -116,6 +116,25 @@ TEST_CASE("ui: the popup exists only while something is selected")
 	CHECK(!press(ui, PointerType::Down, centerX(close), centerY(close)).consumed);
 }
 
+TEST_CASE("ui: a resource deposit opens the popup and is selected alone")
+{
+	ColonyUI ui;
+	ui.layout(800.0f, 600.0f);
+	CHECK_EQ(ui.getSelectedDeposit(), ColonyUI::no_deposit);
+	ui.selectBuilding(3);
+	ui.selectDeposit(1);
+	CHECK(ui.isPopupVisible());
+	CHECK_EQ(ui.getSelectedDeposit(), 1);
+	CHECK_EQ(ui.getSelectedBuilding(), INVALID_BUILDING);
+	CHECK(ui.isButtonVisible(UiButton::ClosePopup));
+	CHECK(!ui.isButtonVisible(UiButton::JobMiner));
+	ui.select(2);   // a colonist replaces it
+	CHECK_EQ(ui.getSelectedDeposit(), ColonyUI::no_deposit);
+	ui.selectDeposit(0);
+	CHECK(ui.cancel() == ColonyUI::CancelResult::Selection);
+	CHECK(!ui.isPopupVisible());
+}
+
 TEST_CASE("ui: cancel closes build mode first, then the selection")
 {
 	ColonyUI ui;

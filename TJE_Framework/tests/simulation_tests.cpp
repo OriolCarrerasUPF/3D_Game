@@ -28,7 +28,7 @@ namespace
 			"initialBuildings": [ { "type": "exit_door", "origin": [4, 6], "quarterTurns": 3 },
 				{ "type": "corridor", "from": [7, 6], "to": [10, 7] } ],
 			"debugRoute": { "colonistId": 1, "loop": true, "dwellSeconds": 0.5,
-				"stops": [ { "label": "store", "cell": [9, 7] }, { "label": "mine", "cell": [2, 1] } ] }
+				"stops": [ { "label": "store", "cell": [9, 7] }, { "label": "mine", "cell": [5, 1] } ] }
 		})");
 		doc["debugRoute"]["loop"] = loop;
 		if (!with_route)
@@ -141,7 +141,7 @@ TEST_CASE("simulation: the scripted route crosses the door and reaches each stop
 			previous_cell = c.last_cell;
 		}
 		reached_store = reached_store || c.last_cell == (Cell{ 9, 7 });
-		reached_mine = reached_mine || (reached_store && c.last_cell == (Cell{ 2, 1 }));
+		reached_mine = reached_mine || (reached_store && c.last_cell == (Cell{ 5, 1 }));
 	}
 	CHECK(crossed_inward);
 	CHECK(reached_store);
@@ -149,8 +149,8 @@ TEST_CASE("simulation: the scripted route crosses the door and reaches each stop
 	const ColonistRecord& done = *simulation.findColonist(1);
 	CHECK(done.debug_route_done);
 	CHECK(done.state == ColonistState::Idle);
-	CHECK(done.last_cell == (Cell{ 2, 1 }));
-	CHECK_NEAR(distance2D(done.position, grid.cellCenter(Cell{ 2, 1 })), 0.0, 1e-5);
+	CHECK(done.last_cell == (Cell{ 5, 1 }));
+	CHECK_NEAR(distance2D(done.position, grid.cellCenter(Cell{ 5, 1 })), 0.0, 1e-5);
 }
 
 TEST_CASE("simulation: yaw faces the walking direction")

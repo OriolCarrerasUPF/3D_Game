@@ -34,8 +34,9 @@ DATA = ROOT / "data" / "arkfall"
 TERRAIN_ASSET = "terrain_tile"
 DEPOSIT_VISUALS = {
     "iron": {"assetId": "iron_deposit", "materialId": "resource"},
-    "copper": {"assetId": "iron_deposit", "materialId": "resource_copper"},
+    "copper": {"assetId": "copper_deposit", "materialId": "resource_copper"},
 }
+DEPOSIT_SIZE = 4   # deposits cover 4 x 4 cells from their anchor (DepositDefinition::deposit_size)
 # Static blocker id -> visual (every scenario blocker needs one: no invisible blockers).
 # P05 removed the P02/P03 placeholders (oxygenator_preview, storage_preview): buildings
 # are now simulation records spawned from buildings.json, never static scene entries.
@@ -101,13 +102,17 @@ def validate_scenario(scenario, grid: Grid):
     blocked = {}
     for index, deposit in enumerate(scenario["deposits"]):
         c = cell_tuple(deposit["cell"], f"deposits[{index}].cell")
-        if not grid.inside(c):
-            raise ScenarioError(f"deposits[{index}]: deposit must be a grid cell")
+        far = (c[0] + DEPOSIT_SIZE - 1, c[1] + DEPOSIT_SIZE - 1)
+        if not (grid.inside(c) and grid.inside(far)):
+            raise ScenarioError(f"deposits[{index}]: the 4 x 4 deposit must lie on the grid")
         if deposit["resource"] not in DEPOSIT_VISUALS:
             raise ScenarioError(f"deposits[{index}].resource: unknown resource")
-        if c in blocked:
-            raise ScenarioError(f"deposits[{index}]: overlaps {blocked[c]}")
-        blocked[c] = deposit["id"]
+        for dz in range(DEPOSIT_SIZE):
+            for dx in range(DEPOSIT_SIZE):
+                cell = (c[0] + dx, c[1] + dz)
+                if cell in blocked:
+                    raise ScenarioError(f"deposits[{index}]: overlaps {blocked[cell]}")
+                blocked[cell] = deposit["id"]
     for index, blocker in enumerate(scenario["staticBlockers"]):
         bmin = cell_tuple(blocker["min"], f"staticBlockers[{index}].min")
         bmax = cell_tuple(blocker["max"], f"staticBlockers[{index}].max")
@@ -171,7 +176,8 @@ def build_scene(scenario, assets, grid: Grid):
 
     for deposit in scenario["deposits"]:
         c = tuple(deposit["cell"])
-        centred_prop(f"{deposit['id']}_{c[0]}_{c[1]}", DEPOSIT_VISUALS[deposit["resource"]], c, c)
+        far = (c[0] + DEPOSIT_SIZE - 1, c[1] + DEPOSIT_SIZE - 1)
+        centred_prop(f"{deposit['id']}_{c[0]}_{c[1]}", DEPOSIT_VISUALS[deposit["resource"]], c, far)
     for blocker in scenario["staticBlockers"]:
         if blocker["id"] not in BLOCKER_VISUALS:
             raise ScenarioError(f"staticBlockers: no visual configured for '{blocker['id']}' (invisible blockers are not allowed)")

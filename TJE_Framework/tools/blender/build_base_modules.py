@@ -2,7 +2,7 @@
 
 Usage (from TJE_Framework/):
     blender --background --factory-startup --python tools/blender/build_base_modules.py -- \
-        <models_out_dir> <blend_out_path> <renders_out_dir> <astronaut_obj>
+        <models_out_dir> <blend_out_path> <renders_out_dir> data/arkfall/models/colonist.obj
 
 All geometry is authored in GAME coordinates (Y up, X right, +Z forward, metres,
 1 m navigation cells) and converted to Blender's Z-up frame. The OBJ export uses
@@ -46,7 +46,7 @@ MODELS_DIR, BLEND_PATH, RENDERS_DIR, ASTRONAUT_OBJ = [os.path.abspath(a) for a i
 # ---------------------------------------------------------------------------
 # Dimensions (metres). The astronaut is 1.1 m wide, 1.8 m tall, 0.75 m deep.
 # ---------------------------------------------------------------------------
-ASTRONAUT_SCALE = 2.269          # same as assets.json
+ASTRONAUT_SCALE = 1.0            # colonist.obj is authored at true size (build_colonists.py)
 FLOOR_TOP = 0.10                 # same as the old interior floor
 WALL_T = 0.12                    # wall thickness, inside the cell
 WALL_TOP = 2.42                  # corridor rail top = airlock wall top

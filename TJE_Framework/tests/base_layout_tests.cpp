@@ -182,7 +182,7 @@ TEST_CASE("base layout: inside cells, door and dome entrances come from the buil
 	CHECK(grid.getZone(Cell{ 30, 37 }) == Zone::Inside);
 	CHECK(grid.getZone(Cell{ 23, 31 }) == Zone::Inside);
 	CHECK(grid.getZone(Cell{ 22, 31 }) == Zone::Outside);
-	CHECK(grid.getZone(Cell{ 31, 37 }) == Zone::Outside);
+	CHECK(grid.getZone(Cell{ 31, 38 }) == Zone::Outside);
 	CHECK_EQ(grid.getDoorCount(), static_cast<std::size_t>(1));
 	// Outside and inside only connect through the two crossings.
 	int crossings = 0;
@@ -193,8 +193,8 @@ TEST_CASE("base layout: inside cells, door and dome entrances come from the buil
 					++crossings;
 	CHECK_EQ(crossings, 2);
 
-	// Domes: the Storage's entrances are its candidates on the corridor; the processor's
-	// is (30,34) on the north branch.
+	// Domes (4 x 4): the Storage's entrances are its two candidates on the corridor; the
+	// processor's are (30,35) and (30,36) on the north branch.
 	const BuildingRecord* storage = nullptr;
 	const BuildingRecord* processor = nullptr;
 	for (const BuildingRecord& building : simulation.getBuildings())
@@ -207,8 +207,8 @@ TEST_CASE("base layout: inside cells, door and dome entrances come from the buil
 		return;
 	CHECK_EQ(simulation.usableAccessCells(*storage).size(), static_cast<std::size_t>(2));
 	const std::vector<Cell> entrances = simulation.usableAccessCells(*processor);
-	CHECK_EQ(entrances.size(), static_cast<std::size_t>(1));
-	CHECK(!entrances.empty() && entrances[0] == (Cell{ 30, 34 }));
+	CHECK_EQ(entrances.size(), static_cast<std::size_t>(2));
+	CHECK(!entrances.empty() && entrances[0] == (Cell{ 30, 35 }));
 }
 
 TEST_CASE("base layout: a Miner works hidden inside the processor dome (acceptance)")
@@ -256,7 +256,7 @@ TEST_CASE("base layout: a Miner works hidden inside the processor dome (acceptan
 		return;
 	const ColonistRecord* miner = simulation.findColonist(worker);
 	CHECK(miner->state == ColonistState::Working);
-	CHECK(miner->last_cell == (Cell{ 30, 34 }));
+	CHECK(miner->last_cell == (Cell{ 30, 35 }) || miner->last_cell == (Cell{ 30, 36 }));
 	const std::vector<ColonistId> inside = simulation.occupants(processor->id);
 	CHECK_EQ(inside.size(), static_cast<std::size_t>(1));
 	CHECK(!inside.empty() && inside[0] == worker);
@@ -336,14 +336,16 @@ TEST_CASE("base layout: a colonist reaches a dome only reachable through another
 	CHECK(storage && processor);
 	if (!storage || !processor)
 		return;
-	// The Storage is entered only through its entrances: (28, 30) on the first corridor and
-	// (31, 30) on the second; its side walls stay closed, also towards the outside.
+	// The 4 x 4 Storage (29..32, 29..32) is entered only through its entrances: (28, 30/31)
+	// on the first corridor and (33, 30/31) on the second; its walls stay closed elsewhere,
+	// also towards the outside.
 	CHECK(grid.canStep(Cell{ 28, 30 }, Cell{ 29, 30 }));
-	CHECK(grid.canStep(Cell{ 30, 30 }, Cell{ 31, 30 }));
-	CHECK(!grid.canStep(Cell{ 28, 31 }, Cell{ 29, 31 }));   // corridor beside the dome wall
-	CHECK(!grid.canStep(Cell{ 29, 32 }, Cell{ 29, 31 }));   // outside -> dome
+	CHECK(grid.canStep(Cell{ 28, 31 }, Cell{ 29, 31 }));
+	CHECK(grid.canStep(Cell{ 32, 30 }, Cell{ 33, 30 }));
+	CHECK(!grid.canStep(Cell{ 28, 32 }, Cell{ 29, 32 }));   // outside beside the west wall
+	CHECK(!grid.canStep(Cell{ 29, 28 }, Cell{ 29, 29 }));   // outside -> dome, not an entrance
 	std::vector<Cell> path;
-	CHECK(grid.findPath(Cell{ 25, 30 }, Cell{ 34, 30 }, path));
+	CHECK(grid.findPath(Cell{ 25, 30 }, Cell{ 36, 30 }, path));
 	bool through_storage = false;
 	for (Cell c : path)
 		through_storage = through_storage || grid.getRoom(c) == storage->id;
@@ -377,14 +379,16 @@ TEST_CASE("base layout: walkable dome placement rules")
 		return;
 	}
 	auto code = [&](BuildingType type, int x, int z, int q = 0) { return simulation.validatePlacement(type, Cell{ x, z }, q).code; };
-	// A corridor joins on a dome entrance candidate ((30, 29) is one of the Storage's)...
-	CHECK_EQ(code(BuildingType::Corridor, 30, 29), std::string("ok"));
+	// A corridor joins on a dome entrance candidate ((30, 28) is one of the Storage's)...
+	CHECK_EQ(code(BuildingType::Corridor, 30, 28), std::string("ok"));
 	// ...but not beside a dome wall that has no entrance there.
-	CHECK_EQ(code(BuildingType::Corridor, 29, 32), std::string("needs_network"));
-	// A dome cannot open into another dome.
-	CHECK_EQ(code(BuildingType::Storage, 29, 32), std::string("access_blocked"));
+	CHECK_EQ(code(BuildingType::Corridor, 29, 28), std::string("needs_network"));
+	// (A dome opening into another dome, `access_blocked`, cannot happen with 4 x 4 domes:
+	// their candidates are the two middle cells of each side, so such a placement always
+	// covers a candidate of the other dome first, `blocks_access`.)
+	CHECK_EQ(code(BuildingType::Storage, 29, 33), std::string("blocks_access"));
 	// Exterior buildings stay off the domes.
-	CHECK_EQ(code(BuildingType::SolarPanel, 30, 26), std::string("ok"));
+	CHECK_EQ(code(BuildingType::SolarPanel, 32, 24), std::string("ok"));
 	CHECK(simulation.isNetworkCell(Cell{ 29, 30 }));
 	CHECK(!simulation.isPassageCell(Cell{ 29, 30 }));
 }

@@ -144,7 +144,7 @@ TEST_CASE("survival: a need at zero kills, releases the slot and leaves the popu
 {
 	Json scenario = survivalScenario();
 	removeBuildings(scenario, "storage");   // no Storage: the thirsty Miner has nowhere to drink
-	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 12, 100, 3, 100) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 13, 100, 3, 100) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, makeDefinitions()))
 		return;
@@ -173,7 +173,7 @@ TEST_CASE("survival: no power means no mine production")
 {
 	Json scenario = survivalScenario();
 	removeBuildings(scenario, "solar_panel");
-	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 12) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 13) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, makeDefinitions()))
 		return;
@@ -250,8 +250,8 @@ TEST_CASE("survival: drinkers get water first, lowest Thirst first")
 {
 	Json scenario = survivalScenario();
 	// Colonist 2 is thirstier; both stand on Storage entrances in the corridor.
-	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 26, 31, 100, 15, 100),
-		colonist(2, "engineer", 27, 31, 100, 10, 100) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 27, 31, 100, 15, 100),
+		colonist(2, "engineer", 28, 31, 100, 10, 100) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, definitionsWith("water_extractor", "water", "output", 0.21)))
 		return;
@@ -341,7 +341,7 @@ TEST_CASE("survival: powered working Miners keep mine oxygen")
 TEST_CASE("survival: a thirsty Miner leaves work, drinks hidden in the Storage and returns")
 {
 	Json scenario = survivalScenario();
-	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 12, 100, 24, 100) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "miner", 7, 13, 100, 24, 100) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, makeDefinitions()))
 		return;
@@ -379,7 +379,7 @@ TEST_CASE("survival: a thirsty Miner leaves work, drinks hidden in the Storage a
 TEST_CASE("survival: eating takes one vegetable and the eating time")
 {
 	Json scenario = survivalScenario();
-	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 26, 31, 15, 100, 100) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 27, 31, 15, 100, 100) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, makeDefinitions()))
 		return;
@@ -402,7 +402,7 @@ TEST_CASE("survival: unavailable services never refill needs")
 	Json scenario = survivalScenario();
 	removeBuildings(scenario, "water_extractor");
 	scenario["initialInventory"] = Json{ { "steel", 20 } };   // no vegetables
-	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 26, 31, 15, 15, 100) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 27, 31, 15, 15, 100) });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario, makeDefinitions()))
 		return;
@@ -469,7 +469,7 @@ TEST_CASE("survival: several urgent needs - shortest time to zero, then Oxygen, 
 	CHECK(outside.findColonist(1)->service_need == NeedType::Oxygen);
 
 	// Inside a covered base the suit does not drain, so Thirst comes first.
-	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 26, 31, 100, 15, 15) });
+	scenario["initialColonists"] = Json::array({ colonist(1, "engineer", 27, 31, 100, 15, 15) });
 	ColonySimulation inside;
 	if (!start(inside, scenario, makeDefinitions()))
 		return;

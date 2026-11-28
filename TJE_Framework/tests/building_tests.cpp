@@ -100,9 +100,9 @@ TEST_CASE("buildings: shipped buildings.json has the 13 MVP types plus the Corri
 	CHECK(!mine->isDome() && !mine->hasWalkableFootprint());
 	CHECK_EQ(beacon->cost[ResourceType::Aurite], 300);
 	CHECK_NEAR(beacon->power_demand, 0.0, 1e-6);
-	CHECK_EQ(beacon->footprint_width, 4);
+	CHECK_EQ(beacon->footprint_width, 10);   // the goal of the game is 10 x 10
 	CHECK(greenhouse->operation_role == Job::Farmer);
-	CHECK_EQ(greenhouse->footprint_width, 3);
+	CHECK_EQ(greenhouse->footprint_width, 4);   // every dome is 4 x 4 (team decision)
 	for (const BuildingDefinition& def : catalog.getDefinitions())
 	{
 		CHECK(def.construction_role == Job::Engineer);

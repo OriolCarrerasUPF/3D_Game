@@ -65541,9 +65541,9 @@
       "id": "iron_deposit_8_12",
       "assetId": "iron_deposit",
       "position": [
-        -23.5553,
+        -22.0385,
         0.0,
-        -19.4124
+        -18.0449
       ],
       "rotationYDegrees": 0.0,
       "scale": [
@@ -65556,11 +65556,11 @@
     },
     {
       "id": "copper_deposit_55_12",
-      "assetId": "iron_deposit",
+      "assetId": "copper_deposit",
       "position": [
-        23.4447,
+        24.8653,
         0.0,
-        -19.4124
+        -17.8568
       ],
       "rotationYDegrees": 0.0,
       "scale": [

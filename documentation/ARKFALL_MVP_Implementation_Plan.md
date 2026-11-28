@@ -1,6 +1,6 @@
 # ARKFALL: MVP Implementation Plan
 
-**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done)  
+**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done) · **Status update:** 28 November 2026 (P07 done)  
 **Project:** `repo_compartido/TJE_Framework`  
 **Status:** revised technical implementation plan based on the supplied design documents, theory references and inspected framework source. P01–P06 are implemented, including P05B (step reports in `steps_reports/`: [P03_navigation_report.md](steps_reports/P03_navigation_report.md), [P04_camera_ui_report.md](steps_reports/P04_camera_ui_report.md), [P05_production_report.md](steps_reports/P05_production_report.md), [P05B_base_layout_report.md](steps_reports/P05B_base_layout_report.md), [P06_survival_report.md](steps_reports/P06_survival_report.md)); the pre-P03 corrections of 24 November 2026 are recorded in [P02_asset_report.md](steps_reports/P02_asset_report.md). The base layout change of 27 November 2026 and the plan review of 24 November are summarised in the next two sections.
 
@@ -56,8 +56,9 @@ The whole plan was re-checked against the MVP Scope, the GDD and the code on `ma
 | P05 | Done | [P05_production_report.md](steps_reports/P05_production_report.md); 95 headless test cases pass (Linux g++ headless build). |
 | P05B | Done | [P05B_base_layout_report.md](steps_reports/P05B_base_layout_report.md); 102 headless test cases pass (Windows Debug). |
 | P06 | Done | [P06_survival_report.md](steps_reports/P06_survival_report.md); 119 headless test cases pass (Windows Debug). Need tuning lives in `colonists.json` (`needs`). |
-| P07 | Next | — |
-| P08–P11 | Pending | — |
+| P07 | Done | [P07_construction_report.md](steps_reports/P07_construction_report.md); 133 headless test cases pass (Windows Debug). Corridors never reserve their neighbours; `enclosed` applies to player orders. |
+| P08 | Next | — |
+| P09–P11 | Pending | — |
 
 ### Corrections made by this review
 
@@ -1282,7 +1283,8 @@ A building completed during a tick becomes operational on the next tick. Use thi
 ### P07 — Implement paid construction and the real starting scenario
 
 **Covers:** MVP-04 and completes its integration with MVP-05/08.  
-**Dependencies:** P06.
+**Dependencies:** P06.  
+**Status:** done (28 Nov 2026), see [P07_construction_report.md](steps_reports/P07_construction_report.md).
 
 **Files:** `TJE_Framework/src/game/colony_simulation.h/.cpp`, `TJE_Framework/src/game/navigation_grid.h/.cpp`, `TJE_Framework/src/game/colony_ui.h/.cpp`, `TJE_Framework/src/game/colony_world.h/.cpp`, `TJE_Framework/src/game/scenario_loader.h/.cpp`, `TJE_Framework/data/arkfall/{assets,buildings,colonists,materials,scenario,scene}.json`, `TJE_Framework/data/arkfall/models/*` (all building visuals), `TJE_Framework/tools/generate_arkfall_scene.py`, `TJE_Framework/tests/construction_tests.cpp`, `TJE_Framework/tests/shipped_data_tests.cpp`.
 
@@ -1414,7 +1416,7 @@ Do not copy example shader/picking signatures from the slides without checking c
 | **H4 — Complete gameplay MVP** | P09–P10 | Grow population, win, lose and restart through UI. |
 | **H5 — Academic delivery** | P11 | Sound, completeness, Release validation and distributable package. |
 
-**Status (27 Nov 2026):** H0, H1 and H2 complete (P01–P06, including P05B); H3 next (P07).
+**Status (28 Nov 2026):** H0, H1 and H2 complete (P01–P06, including P05B); H3 in progress (P07 done, P08 next).
 
 **Critical path:** navigation → reservations/task interruption → survival/services → construction → complete economy → population/outcomes.
 

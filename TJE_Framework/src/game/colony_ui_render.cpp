@@ -157,6 +157,10 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		utilities.waterUsed(), utilities.water_produced, utilities.indoor_population, utilities.oxygen_capacity,
 		utilities.oxygen_covered || utilities.indoor_population == 0 ? "" : " LOW");
 	line += utility_text;
+	// Development tools (F1 / F2) are always visible while on, so they are never forgotten.
+	if (simulation.hasInfiniteResources() || simulation.hasInfiniteNeeds())
+		line += std::string("  |  DEV:") + (simulation.hasInfiniteResources() ? " free build (F1)" : "") +
+			(simulation.hasInfiniteNeeds() ? " needs full (F2)" : "");
 	const float status_room = ui.getButtonRect(UiButton::Pause).x - status_x - 8.0f;
 	texts.push_back({ status_x, centeredTextY(ui.getTopBar(), text_scale), fitText(line, status_room, text_scale),
 		hud.paused ? text_bad : text_white, text_scale });
@@ -206,8 +210,11 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	}
 
 	// Help line.
-	const std::string help = "WASD pan  Q/E or middle-drag rotate  Wheel zoom  Click colonist/building  B build  "
-		"Space/-/+ speed  Esc cancel  F3 debug";
+	const std::string help = ui.isBuildMode()
+		? "Click: place  Drag: corridor from the base  R: rotate / corridor direction  Shift+R: corridor side  Right-click/Esc: cancel  "
+		  "Blueprints are paid at placement and cannot be cancelled"
+		: "WASD pan  Q/E or middle-drag rotate  Wheel zoom  Click colonist/building  B build  "
+		  "Space/-/+ speed  Esc cancel  F3 debug";
 	texts.push_back({ 8.0f, centeredTextY(ui.getHelpBar(), small_text_scale),
 		fitText(help, width - 16.0f, small_text_scale), text_dim, small_text_scale });
 
@@ -285,7 +292,34 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				text_dim, small_text_scale });
 			y += 20.0f;
 
-			if (def && def->has_operation)
+			if (def && !building->isComplete())
+			{
+				// P07 blueprint: who builds it and how far it is.
+				texts.push_back({ x, y, std::string("Construction: 1 ") + ColonyUI::jobName(def->construction_role), text_white, text_scale });
+				y += 18.0f;
+				for (const std::string& line : wrapText(building->status_text, inner, small_text_scale, 2))
+				{
+					texts.push_back({ x, y, line, text_accent, small_text_scale });
+					y += 13.0f;
+				}
+				y += 5.0f;
+				const float bar_w = inner - 60.0f;
+				const float fraction = def->construction_seconds > 0.0f
+					? std::clamp(building->construction_progress / def->construction_seconds, 0.0f, 1.0f) : 0.0f;
+				quads.add("ui_bar_back", UiRect{ x, y, bar_w, 10.0f });
+				quads.add("ui_progress", UiRect{ x, y, bar_w * fraction, 10.0f });
+				char percent[16];
+				std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(std::lround(fraction * 100.0f)));
+				texts.push_back({ x + bar_w + 8.0f, y, percent, text_white, small_text_scale });
+				y += 20.0f;
+				for (const std::string& line : wrapText("Paid at placement. Blueprints cannot be cancelled or refunded in this version.",
+						inner, small_text_scale, 3))
+				{
+					texts.push_back({ x, y, line, text_dim, small_text_scale });
+					y += 13.0f;
+				}
+			}
+			else if (def && def->has_operation)
 			{
 				const int present = simulation.countPresentWorkers(*building);
 				const int reserved = simulation.countReservedWorkers(*building);
@@ -318,13 +352,14 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			}
 
 			const bool running = building->status == BuildingStatus::Running || building->status == BuildingStatus::Idle;
-			for (const std::string& line : wrapText("Status: " + building->status_text, inner, text_scale, 2))
+			for (const std::string& line : building->isComplete() ? wrapText("Status: " + building->status_text, inner, text_scale, 2)
+				: std::vector<std::string>())
 			{
 				texts.push_back({ x, y, line, running ? text_good : text_bad, text_scale });
 				y += 16.0f;
 			}
 			y += 4.0f;
-			if (def && def->recipe)
+			if (def && def->recipe && building->isComplete())
 			{
 				const RecipeDefinition& recipe = *def->recipe;
 				auto list = [](const ResourceAmounts& amounts) {
@@ -353,7 +388,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				texts.push_back({ x + bar_w + 8.0f, y, std::to_string(building->cycles_completed) + " made", text_white, small_text_scale });
 				y += 18.0f;
 			}
-			if (def && def->storage_capacity > 0)
+			if (def && def->storage_capacity > 0 && building->isComplete())
 			{
 				for (const std::string& line : wrapText("Adds " + std::to_string(def->storage_capacity) +
 						" item capacity; colonists eat and drink at its entrances", inner, small_text_scale, 2))
@@ -365,7 +400,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 
 			// Who is inside (hidden in the world): a dome's occupants (P05B) or the workers of
 			// an exterior building (P06); each row opens that colonist.
-			if (def && (def->isDome() || def->has_operation))
+			if (def && (def->isDome() || def->has_operation) && building->isComplete())
 			{
 				const std::vector<ColonistId>& inside = ui.getOccupants();
 				const UiRect first_row = ui.getOccupantRowRect(0);
@@ -389,27 +424,173 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				}
 			}
 		}
+		else if (ui.getSelectedDeposit() >= 0 &&
+			static_cast<std::size_t>(ui.getSelectedDeposit()) < simulation.getScenario().deposits.size())
+		{
+			// Resource deposit: what it gives, who mines it, and where the ore goes.
+			const std::size_t index = static_cast<std::size_t>(ui.getSelectedDeposit());
+			const DepositDefinition& deposit = simulation.getScenario().deposits[index];
+			const ResourceType ore = ColonySimulation::depositOre(deposit.type);
+			const std::string ore_name = BuildingCatalog::resourceLabel(ore);
+			texts.push_back({ x, y, fitText(ColonySimulation::depositLabel(deposit.type), line_room, text_scale), text_accent, text_scale });
+			y += 22.0f;
+			texts.push_back({ x, y, "Resource deposit, " + std::to_string(DepositDefinition::deposit_size) + "x" +
+				std::to_string(DepositDefinition::deposit_size) + " at (" + std::to_string(deposit.cell.x) + ", " +
+				std::to_string(deposit.cell.z) + ")", text_dim, small_text_scale });
+			y += 18.0f;
+			texts.push_back({ x, y, "Gives: " + ore_name, text_white, text_scale });
+			y += 16.0f;
+			texts.push_back({ x, y, "Never runs out", text_dim, small_text_scale });
+			y += 20.0f;
+
+			// The mine type that extracts it (from buildings.json).
+			const BuildingDefinition* mine_def = nullptr;
+			for (const BuildingDefinition& def : simulation.getDefinitions().buildings.getDefinitions())
+				if (def.required_deposit && *def.required_deposit == deposit.type)
+					mine_def = &def;
+			const BuildingRecord* mine = simulation.mineOnDeposit(index);
+			if (!mine)
+			{
+				texts.push_back({ x, y, "Free: no mine yet", text_good, text_scale });
+				y += 18.0f;
+				if (mine_def)
+					for (const std::string& line : wrapText(std::string(mine_def->label.find_first_of("AEIOU") == 0 ? "Build an " : "Build a ") + mine_def->label + " (" + std::to_string(mine_def->footprint_width) +
+							"x" + std::to_string(mine_def->footprint_height) + ", Exterior tab) over the whole deposit to extract " + ore_name + ".",
+							inner, small_text_scale, 3))
+					{
+						texts.push_back({ x, y, line, text_dim, small_text_scale });
+						y += 13.0f;
+					}
+			}
+			else
+			{
+				const BuildingDefinition* def = simulation.findDefinition(mine->type);
+				const std::string mine_name = (def ? def->label : std::string("Mine")) + " #" + std::to_string(mine->id);
+				if (!mine->isComplete())
+				{
+					texts.push_back({ x, y, fitText(mine_name + " under construction", inner, text_scale), text_accent, text_scale });
+					y += 18.0f;
+					if (def && def->construction_seconds > 0.0f)
+					{
+						char percent[32];
+						std::snprintf(percent, sizeof(percent), "%d%% built",
+							static_cast<int>(std::lround(std::clamp(mine->construction_progress / def->construction_seconds, 0.0f, 1.0f) * 100.0f)));
+						texts.push_back({ x, y, percent, text_dim, small_text_scale });
+						y += 14.0f;
+					}
+				}
+				else
+				{
+					texts.push_back({ x, y, fitText("Mined by " + mine_name, inner, text_scale), text_good, text_scale });
+					y += 18.0f;
+					if (def)
+					{
+						texts.push_back({ x, y, std::to_string(simulation.countPresentWorkers(*mine)) + " of " +
+							std::to_string(mine->slots.size()) + " " + ColonyUI::jobName(def->operation_role) + "s at work",
+							text_white, small_text_scale });
+						y += 14.0f;
+					}
+					for (const std::string& line : wrapText("Mine: " + mine->status_text, inner, small_text_scale, 2))
+					{
+						texts.push_back({ x, y, line, mine->operational ? text_dim : text_bad, small_text_scale });
+						y += 13.0f;
+					}
+				}
+			}
+			y += 6.0f;
+			if (mine_def && mine_def->recipe)
+			{
+				char rate[96];
+				std::snprintf(rate, sizeof(rate), "Mining rate: %d %s every %.0f s per Miner at work",
+					mine_def->recipe->outputs[ore], ore_name.c_str(), mine_def->recipe->seconds);
+				for (const std::string& line : wrapText(rate, inner, small_text_scale, 2))
+				{
+					texts.push_back({ x, y, line, text_dim, small_text_scale });
+					y += 13.0f;
+				}
+			}
+			// Where the ore goes next: the buildings whose recipe takes it.
+			for (const BuildingDefinition& def : simulation.getDefinitions().buildings.getDefinitions())
+			{
+				if (!def.recipe || def.recipe->inputs[ore] <= 0)
+					continue;
+				std::string outputs;
+				for (std::size_t i = 0; i < resource_type_count; ++i)
+				{
+					const ResourceType type = static_cast<ResourceType>(i);
+					if (def.recipe->outputs[type] > 0)
+						outputs += (outputs.empty() ? "" : " + ") + std::string(BuildingCatalog::resourceLabel(type));
+				}
+				for (const std::string& line : wrapText("Used by the " + def.label + " to make " + outputs + ".", inner, small_text_scale, 2))
+				{
+					texts.push_back({ x, y, line, text_dim, small_text_scale });
+					y += 13.0f;
+				}
+			}
+		}
 	}
 
-	// ---- build mode panel ---------------------------------------------------------
+	// ---- build mode panel (P07) ------------------------------------------------------
 	if (ui.isBuildMode())
 	{
 		const UiRect& panel = ui.getBuildPanelRect();
 		quads.add("ui_panel", panel);
+		for (int tab = 0; tab < ColonyUI::build_tab_count; ++tab)
+		{
+			const UiRect rect = ui.getBuildTabRect(tab);
+			const bool active = ui.getBuildTab() == tab;
+			const bool hot = ui.getHoveredBuildTab() == tab;
+			quads.add(active ? "ui_button_active" : hot ? "ui_button_hover" : "ui_button", rect);
+			const std::string label = ColonyUI::buildTabLabel(tab);
+			texts.push_back({ rect.x + (rect.w - measureTextWidth(label, text_scale)) * 0.5f, centeredTextY(rect, text_scale), label,
+				hot ? text_accent : text_white, text_scale });
+		}
+		const UiRect last_tab = ui.getBuildTabRect(ColonyUI::build_tab_count - 1);
 		const char* rotations[] = { "0", "90", "180", "270" };
-		texts.push_back({ panel.x + 12.0f, panel.y + 10.0f,
-			fitText(std::string("BUILD MODE  -  R rotate (") + rotations[ui.getGhostQuarterTurns()] +
-				" deg)  -  Right-click/Esc cancel", panel.w - 24.0f, text_scale), text_accent, text_scale });
-		std::string ghost = "Point at the ground";
+		const BuildMenuItem* selected = ui.getSelectedBuildItem();
+		const BuildingDefinition* selected_def = selected ? simulation.findDefinition(selected->type) : nullptr;
+		std::string title = "BUILD";
+		if (selected_def)
+		{
+			title += "  " + selected_def->label + "  -  ";
+			if (selected_def->placement == PlacementKind::Corridor)
+				title += std::string("drag a 2-cell strip, ") + (ui.isCorridorAlongX() ? "horizontal" : "vertical") +
+					" (R)  -  second lane " + (ui.getCorridorSide() > 0 ? "+" : "-") + " (Shift+R)";
+			else
+				title += std::string("R rotate (") + rotations[ui.getGhostQuarterTurns()] + " deg)";
+		}
+		const float title_x = last_tab.x + last_tab.w + 12.0f;
+		texts.push_back({ title_x, centeredTextY(last_tab, text_scale), fitText(title, panel.x + panel.w - 12.0f - title_x, text_scale),
+			text_accent, text_scale });
+
+		const std::vector<BuildMenuItem>& items = ui.getBuildMenu();
+		const std::vector<int> visible = ui.getVisibleBuildItems();
+		for (std::size_t slot = 0; slot < visible.size(); ++slot)
+		{
+			const int index = visible[slot];
+			const BuildMenuItem& item = items[static_cast<std::size_t>(index)];
+			const UiRect rect = ui.getBuildItemRect(static_cast<int>(slot));
+			const bool active = ui.getSelectedBuildIndex() == index;
+			const bool hot = ui.getHoveredBuildItem() == index;
+			quads.add(active ? "ui_button_active" : hot ? "ui_button_hover" : "ui_button", rect);
+			const BuildingDefinition* def = simulation.findDefinition(item.type);
+			const bool affordable = def && (simulation.hasInfiniteResources() || simulation.getInventory().has(def->cost));
+			texts.push_back({ rect.x + 5.0f, rect.y + 6.0f, fitText(item.label, rect.w - 10.0f, small_text_scale),
+				hot ? text_accent : text_white, small_text_scale });
+			texts.push_back({ rect.x + 5.0f, rect.y + 23.0f, fitText(item.cost, rect.w - 10.0f, small_text_scale),
+				affordable ? text_dim : text_bad, small_text_scale });
+		}
+
+		std::string ghost = selected ? "Point at the ground" : "Select a building";
 		Vector3 ghost_color = text_dim;
 		if (hud.ghost_visible)
 		{
-			ghost = "Cell (" + std::to_string(hud.ghost_cell.x) + ", " + std::to_string(hud.ghost_cell.z) + ") " +
+			ghost = "(" + std::to_string(hud.ghost_cell.x) + ", " + std::to_string(hud.ghost_cell.z) + ") " +
 				(hud.ghost_inside ? "inside" : "outside") + ": " + hud.ghost_status;
 			ghost_color = hud.ghost_valid ? text_good : text_bad;
 		}
-		ghost += "   |   Placing buildings arrives in P07";
-		texts.push_back({ panel.x + 12.0f, panel.y + 34.0f, fitText(ghost, panel.w - 24.0f, small_text_scale),
+		const UiRect first_item = ui.getBuildItemRect(0);
+		texts.push_back({ panel.x + 12.0f, first_item.y + first_item.h + 8.0f, fitText(ghost, panel.w - 24.0f, small_text_scale),
 			ghost_color, small_text_scale });
 	}
 
@@ -427,7 +608,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		const float y = height - ColonyUI::help_bar_height - 20.0f;
 		texts.push_back({ 8.0f, y, fitText(hud.gpu_stats, width - 16.0f, small_text_scale), text_white, small_text_scale });
 		texts.push_back({ 8.0f, y - 16.0f, fitText("Nav revision " + std::to_string(hud.navigation_revision) +
-			"  |  F4 obstacle  F6 clear  F7 door  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
+			"  |  F1 free build  F2 full needs  F4 obstacle  F6 clear  F7 door  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
 			width - 16.0f, small_text_scale), text_dim, small_text_scale });
 	}
 

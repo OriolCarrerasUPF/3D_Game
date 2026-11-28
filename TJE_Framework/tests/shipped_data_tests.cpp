@@ -104,8 +104,10 @@ TEST_CASE("shipped data: every scene blocker matches a scenario blocker")
 		return;
 	const Json& scenario = data.scenario;
 	std::map<GridKey, std::string> blocked;
-	for (const Json& deposit : scenario["deposits"])
-		blocked[{ deposit["cell"][0].get<int>(), deposit["cell"][1].get<int>() }] = deposit["id"].get<std::string>();
+	for (const Json& deposit : scenario["deposits"])   // 2 x 2 from the anchor cell
+		for (int dz = 0; dz < DepositDefinition::deposit_size; ++dz)
+			for (int dx = 0; dx < DepositDefinition::deposit_size; ++dx)
+				blocked[{ deposit["cell"][0].get<int>() + dx, deposit["cell"][1].get<int>() + dz }] = deposit["id"].get<std::string>();
 	for (const Json& blocker : scenario["staticBlockers"])
 		for (int x = blocker["min"][0].get<int>(); x <= blocker["max"][0].get<int>(); ++x)
 			for (int z = blocker["min"][1].get<int>(); z <= blocker["max"][1].get<int>(); ++z)
@@ -162,6 +164,33 @@ TEST_CASE("shipped data: the base modules fit the astronaut and the grid (plan C
 	}
 }
 
+TEST_CASE("shipped data: every role has its own Blender colonist with the old dimensions")
+{
+	ShippedData& data = shipped();
+	if (!data.ok)
+		return;
+	// tools/blender/build_colonists.py keeps the size of the old Kenney astronaut (x2.269):
+	// 1.80 m tall, 1.096 m wide, 0.75 m deep.
+	GameDefinitions definitions;
+	CHECK(definitions.colonists.load("data/arkfall/colonists.json"));
+	int roles = 0;
+	for (const auto& [job, role] : definitions.colonists.getRoles())
+	{
+		(void)job;
+		++roles;
+		CHECK(role.asset_id.rfind("astronaut_", 0) == 0);   // one model per role
+		const AssetDefinition* model = data.catalog.findAsset(role.asset_id);
+		CHECK(model != nullptr);
+		if (!model)
+			continue;
+		CHECK(model->model_path.filename().string().rfind("colonist_", 0) == 0);
+		CHECK_NEAR(model->picking_bounds_max.y - model->picking_bounds_min.y, 1.80, 1e-3);
+		CHECK_NEAR(model->picking_bounds_max.x - model->picking_bounds_min.x, 1.096, 1e-3);
+		CHECK_NEAR(model->picking_bounds_max.z - model->picking_bounds_min.z, 0.745, 1e-3);
+	}
+	CHECK_EQ(roles, 3);
+}
+
 TEST_CASE("shipped data: materials.json defines every HUD and marker colour")
 {
 	ShippedData& data = shipped();
@@ -195,6 +224,103 @@ TEST_CASE("shipped data: P05 start state, name pool and building visuals")
 	CHECK(definitions.colonists.getNames().size() >= 200u);
 	CHECK(definitions.buildings.load("data/arkfall/buildings.json"));
 	CHECK(definitions.buildings.validateVisuals(data.catalog));
+}
+
+TEST_CASE("shipped data: P07 starting cast, deposit visuals and the 4 x 4 domes")
+{
+	ShippedData& data = shipped();
+	if (!data.ok)
+		return;
+	// The real start (plan C8): 4 Engineers, 6 Miners, 2 Farmers at full needs, on free
+	// cells of the landing cluster. The loader accepts any cast; this test pins the shipped one.
+	int engineers = 0, miners = 0, farmers = 0;
+	std::set<std::pair<int, int>> cells;
+	for (const auto& colonist : data.scenario["initialColonists"])
+	{
+		const std::string job = colonist["job"].get<std::string>();
+		engineers += job == "engineer" ? 1 : 0;
+		miners += job == "miner" ? 1 : 0;
+		farmers += job == "farmer" ? 1 : 0;
+		cells.insert({ colonist["cell"][0].get<int>(), colonist["cell"][1].get<int>() });
+		for (const char* need : { "hunger", "thirst", "oxygen" })
+			CHECK_EQ(colonist["needs"][need].get<int>(), 100);
+	}
+	CHECK_EQ(engineers, 4);
+	CHECK_EQ(miners, 6);
+	CHECK_EQ(farmers, 2);
+	CHECK_EQ(cells.size(), static_cast<std::size_t>(12));
+
+	// Copper is told apart from iron by its model (rock_crystals), not only by a tint.
+	std::string iron_asset, copper_asset;
+	for (const StaticSceneInstance& instance : data.scene.instances)
+	{
+		if (instance.id.find("iron_deposit") == 0)
+			iron_asset = instance.asset_id;
+		if (instance.id.find("copper_deposit") == 0)
+			copper_asset = instance.asset_id;
+	}
+	CHECK_EQ(iron_asset, std::string("iron_deposit"));
+	CHECK_EQ(copper_asset, std::string("copper_deposit"));
+
+	// Every dome is a 4 x 4 Blender model of its own (tools/blender/build_domes.py) that fills
+	// its footprint and stands above the astronaut (team decision, C5.2).
+	GameDefinitions definitions;
+	CHECK(definitions.buildings.load("data/arkfall/buildings.json"));
+	int domes = 0;
+	for (const BuildingDefinition& def : definitions.buildings.getDefinitions())
+	{
+		if (!def.isDome())
+			continue;
+		++domes;
+		CHECK_EQ(def.footprint_width, 4);
+		CHECK_EQ(def.footprint_height, 4);
+		CHECK_EQ(def.visuals.size(), static_cast<std::size_t>(1));
+		if (def.visuals.empty())
+			continue;
+		CHECK_EQ(def.visuals.front().asset_id, "dome_" + def.id);
+		const AssetDefinition* model = data.catalog.findAsset(def.visuals.front().asset_id);
+		CHECK(model != nullptr);
+		if (model)
+		{
+			CHECK(model->picking_bounds_max.y >= 4.0f);
+			CHECK_NEAR(model->picking_bounds_max.x - model->picking_bounds_min.x, 4.0, 1e-3);
+			CHECK_NEAR(model->picking_bounds_max.z - model->picking_bounds_min.z, 4.0, 1e-3);
+		}
+	}
+	CHECK_EQ(domes, 6);
+}
+
+TEST_CASE("shipped data: exterior buildings are 4 x 4 Blender models, the Landing Pad 6 x 6, the Haven Beacon 10 x 10")
+{
+	ShippedData& data = shipped();
+	if (!data.ok)
+		return;
+	// tools/blender/build_exterior.py: same style as the domes, each model fills its footprint.
+	GameDefinitions definitions;
+	CHECK(definitions.buildings.load("data/arkfall/buildings.json"));
+	int exterior = 0;
+	for (const BuildingDefinition& def : definitions.buildings.getDefinitions())
+	{
+		if (def.zone != BuildingZone::Exterior)
+			continue;
+		++exterior;
+		const int size = def.type == BuildingType::HavenBeacon ? 10 : def.type == BuildingType::LandingPad ? 6 : 4;
+		CHECK_EQ(def.footprint_width, size);
+		CHECK_EQ(def.footprint_height, size);
+		CHECK_EQ(def.visuals.size(), static_cast<std::size_t>(1));
+		if (def.visuals.empty())
+			continue;
+		CHECK_EQ(def.visuals.front().asset_id, "building_" + def.id);
+		const AssetDefinition* model = data.catalog.findAsset(def.visuals.front().asset_id);
+		CHECK(model != nullptr);
+		if (model)
+		{
+			CHECK_EQ(model->model_path.filename().string(), "exterior_" + def.id + ".obj");
+			CHECK_NEAR(model->picking_bounds_max.x - model->picking_bounds_min.x, static_cast<double>(size), 1e-3);
+			CHECK_NEAR(model->picking_bounds_max.z - model->picking_bounds_min.z, static_cast<double>(size), 1e-3);
+		}
+	}
+	CHECK_EQ(exterior, 6);
 }
 
 TEST_CASE("shipped data: every dev scenario starts on the shipped map")

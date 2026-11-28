@@ -17,9 +17,9 @@
   "initialBuildings": [
     {"type": "exit_door", "origin": [22, 30], "quarterTurns": 3},
     {"type": "corridor", "from": [25, 30], "to": [28, 31]},
-    {"type": "storage", "origin": [29, 30], "quarterTurns": 0},
-    {"type": "corridor", "from": [31, 30], "to": [34, 31]},
-    {"type": "iron_processor", "origin": [35, 30], "quarterTurns": 0},
+    {"type": "storage", "origin": [29, 29], "quarterTurns": 0},
+    {"type": "corridor", "from": [33, 30], "to": [36, 31]},
+    {"type": "iron_processor", "origin": [37, 29], "quarterTurns": 0},
     {"type": "iron_mine", "origin": [8, 12], "quarterTurns": 0},
     {"type": "solar_panel", "origin": [40, 50], "quarterTurns": 0}
   ]

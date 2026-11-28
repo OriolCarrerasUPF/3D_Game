@@ -20,7 +20,7 @@
     "loop": true,
     "dwellSeconds": 1.0,
     "stops": [
-      {"label": "iron_mine_access", "cell": [9, 12]},
+      {"label": "iron_mine_access", "cell": [12, 12]},
       {"label": "airlock_apron", "cell": [22, 31]},
       {"label": "airlock_chamber", "cell": [23, 31]},
       {"label": "corridor_end", "cell": [33, 31]}

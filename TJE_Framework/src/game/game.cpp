@@ -124,6 +124,7 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 		<< simulation.getInventory().getCapacity() << " items" << std::endl;
 
 	ui_renderer = std::make_unique<ColonyUIRenderer>(asset_catalog);
+	buildMenuFromDefinitions();
 
 	// OpenGL flags
 	glEnable(GL_CULL_FACE);
@@ -140,9 +141,9 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	instance = this;
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
-		"B build mode, R rotate ghost, Space pause, -/+ speed, Esc/right-click cancel; "
-		"colonist popup: role buttons" << std::endl;
-	std::cout << " + Debug keys: F3 overlay, F4 obstacle ahead of the colonist, F6 clear obstacles, "
+		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
+		"Esc/right-click cancel; colonist popup: role buttons" << std::endl;
+	std::cout << " + Debug keys: F1 infinite resources, F2 needs always full, F3 overlay, F4 obstacle ahead of the colonist, F6 clear obstacles, "
 		"F7 open/close Exit Door, F8 edge scrolling" << std::endl;
 }
 
@@ -191,7 +192,8 @@ void Game::frameInitialView()
 		for (Cell c : building.footprint_cells)
 			include(c);
 	for (const DepositDefinition& deposit : scenario.deposits)
-		include(deposit.cell);
+		for (Cell cell : deposit.cells())
+			include(cell);
 	for (const InitialColonistDefinition& colonist : scenario.initial_colonists)
 		include(colonist.cell);
 	if (min_x > max_x)
@@ -287,6 +289,7 @@ void Game::update(double seconds_elapsed)
 	ui.setOccupants(simulation.occupants(ui.getSelectedBuilding()));
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
+	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
 	colony_world.syncVisuals(simulation, static_cast<float>(simulation_clock.getInterpolationAlpha()));
 	ui.update(real_dt);
 }
@@ -304,48 +307,136 @@ void Game::processWorldClick()
 	pending_world_click = false;
 	if (ui.isBuildMode())
 	{
-		ui.showMessage("Nothing to place yet: paid construction and placement arrive in P07");
+		// P07: a click places the selected building at the ghost (corridors are dragged).
+		const BuildMenuItem* item = ui.getSelectedBuildItem();
+		if (!item)
+			ui.showMessage("Select a building in the build panel");
+		else if (!isCorridorSelected() && ghost_visible)
+			queueCommand(GameCommand::placeBuilding(item->type, ghost_origin, ui.getGhostQuarterTurns()));
 		return;
 	}
-	// The nearest hit wins; a colonist standing in front of a building is preferred on a tie.
+	// The nearest hit wins; a colonist standing in front of a building or a deposit is
+	// preferred on a tie, then a building (a mine blueprint over its deposit).
 	const picking::Ray ray = makePointerRay(pending_click_position.x, pending_click_position.y);
 	ColonistId colonist_id = INVALID_COLONIST;
 	BuildingId building_id = INVALID_BUILDING;
-	float colonist_distance = 0.0f, building_distance = 0.0f;
+	int deposit_index = ColonyUI::no_deposit;
+	float colonist_distance = 0.0f, building_distance = 0.0f, deposit_distance = 0.0f;
 	const bool hit_colonist = colony_world.pickColonist(ray, colonist_id, colonist_distance);
 	const bool hit_building = colony_world.pickBuilding(ray, building_id, building_distance);
-	if (hit_colonist && (!hit_building || colonist_distance <= building_distance))
+	const bool hit_deposit = colony_world.pickDeposit(ray, deposit_index, deposit_distance);
+	if (hit_colonist && (!hit_building || colonist_distance <= building_distance) &&
+		(!hit_deposit || colonist_distance <= deposit_distance))
 		ui.select(colonist_id);
-	else if (hit_building)
+	else if (hit_building && (!hit_deposit || building_distance <= deposit_distance))
 		ui.selectBuilding(building_id);
+	else if (hit_deposit)
+		ui.selectDeposit(deposit_index);
 	else
 		ui.clearSelection();
 }
 
+void Game::buildMenuFromDefinitions()
+{
+	// Base tab: the Exit Door, the Corridor and the domes; Exterior tab: everything else.
+	std::vector<BuildMenuItem> items;
+	auto add = [&items](const BuildingDefinition& def) {
+		BuildMenuItem item;
+		item.type = def.type;
+		item.label = def.label;
+		item.tab = def.zone == BuildingZone::Exterior ? ColonyUI::exterior_tab : ColonyUI::base_tab;
+		for (std::size_t i = 0; i < resource_type_count; ++i)
+		{
+			const ResourceType type = static_cast<ResourceType>(i);
+			if (def.cost[type] > 0)
+				item.cost += (item.cost.empty() ? "" : " ") + std::to_string(def.cost[type]) + " " + BuildingCatalog::resourceLabel(type);
+		}
+		items.push_back(item);
+	};
+	const std::vector<BuildingDefinition>& definitions_list = definitions.buildings.getDefinitions();
+	for (const PlacementKind kind : { PlacementKind::Airlock, PlacementKind::Corridor })
+		for (const BuildingDefinition& def : definitions_list)
+			if (def.placement == kind)
+				add(def);
+	for (const BuildingDefinition& def : definitions_list)
+		if (def.placement == PlacementKind::Footprint)
+			add(def);
+	ui.setBuildMenu(items);
+}
+
+bool Game::isCorridorSelected() const
+{
+	const BuildMenuItem* item = ui.getSelectedBuildItem();
+	const BuildingDefinition* def = item ? simulation.findDefinition(item->type) : nullptr;
+	return def && def->placement == PlacementKind::Corridor;
+}
+
+bool Game::pointerCell(float x, float y, Cell& out_cell) const
+{
+	Vector3 point;
+	return colony_world.pickGround(makePointerRay(x, y), point) && simulation.getGrid().worldToCell(point.x, point.z, out_cell);
+}
+
 void Game::updatePlacementGhost()
 {
+	// P07 preview: the same validation as the build order (validateConstruction for a
+	// building, previewCorridorStrip for a dragged corridor), so preview and commit agree.
 	ghost_visible = false;
+	ghost_valid = false;
+	PlacementPreview preview;
 	const Vector2 pointer = Input::mouse_position;
-	if (ui.isBuildMode() && !ui.isPointerOverUi(pointer.x, pointer.y))
+	const BuildMenuItem* item = ui.getSelectedBuildItem();
+	Cell cursor;
+	const bool has_cursor = ui.isBuildMode() && item && (corridor_dragging || !ui.isPointerOverUi(pointer.x, pointer.y)) &&
+		pointerCell(pointer.x, pointer.y, cursor);
+	if (!ui.isBuildMode())
+		corridor_dragging = corridor_release_pending = false;
+
+	if (has_cursor && isCorridorSelected())
 	{
-		Vector3 point;
-		Cell cell;
-		if (colony_world.pickGround(makePointerRay(pointer.x, pointer.y), point) &&
-			simulation.getGrid().worldToCell(point.x, point.z, cell))
+		// Before the press: the 2-cell row under the cursor; while dragging: the whole strip.
+		const Cell start = corridor_dragging ? corridor_drag_start : cursor;
+		const bool along_x = ui.isCorridorAlongX();
+		const int side = ui.getCorridorSide();
+		const CorridorStripPreview strip = simulation.previewCorridorStrip(start, cursor, along_x, side);
+		for (std::size_t i = 0; i < strip.cells.size(); ++i)
+			(strip.results[i].valid ? preview.valid_cells : preview.invalid_cells).push_back(strip.cells[i]);
+		preview.new_corridor_cells = strip.valid_cells;
+		preview.visible = true;
+		ghost_visible = true;
+		ghost_cell = cursor;
+		ghost_valid = strip.valid;
+		ghost_status = corridor_dragging ? strip.reason : "press and drag from the base: " + strip.reason;
+		if (corridor_release_pending)
+			queueCommand(GameCommand::placeCorridorStrip(start, cursor, along_x, side));
+	}
+	else if (has_cursor)
+	{
+		const BuildingDefinition* def = simulation.findDefinition(item->type);
+		if (def)
 		{
-			// Temporary P04 rule until validatePlacement (P07): free, non-door cells.
+			const int q = ui.getGhostQuarterTurns();
+			int width = 0, height = 0;
+			footprint::rotatedSize(def->footprint_width, def->footprint_height, q, width, height);
+			ghost_origin = Cell{ cursor.x - (width - 1) / 2, cursor.z - (height - 1) / 2 };
+			const PlacementResult placement = simulation.validateConstruction(item->type, ghost_origin, q);
+			preview.visible = true;
+			(placement.valid ? preview.valid_cells : preview.invalid_cells) = placement.footprint_cells;
+			preview.access_cells = placement.access_cells;
+			preview.show_arrow = true;
+			preview.arrow_cell = cursor;
+			preview.quarter_turns = q;
 			ghost_visible = true;
-			ghost_cell = cell;
-			if (simulation.getGrid().isBlocked(cell))
-				ghost_status = "blocked";
-			else if (simulation.isDoorCell(cell))
-				ghost_status = "door crossing";
-			else
-				ghost_status = "free";
-			ghost_valid = ghost_status == "free";
+			ghost_cell = cursor;
+			ghost_valid = placement.valid;
+			ghost_status = placement.reason;
 		}
 	}
-	colony_world.setPlacementGhost(ghost_visible, ghost_cell, ghost_valid, ui.getGhostQuarterTurns());
+	if (corridor_release_pending && !has_cursor)
+		ui.showMessage("Release the corridor drag over the ground");
+	if (corridor_release_pending)
+		corridor_dragging = corridor_release_pending = false;
+	colony_world.setPlacementPreview(preview);
 }
 
 void Game::queueCommand(const GameCommand& command)
@@ -384,6 +475,13 @@ void Game::togglePause()
 
 void Game::cancelCurrent(bool from_escape)
 {
+	// A corridor drag in progress is cancelled first (nothing is placed or paid).
+	if (corridor_dragging)
+	{
+		corridor_dragging = corridor_release_pending = false;
+		ui.showMessage("Corridor cancelled");
+		return;
+	}
 	const ColonyUI::CancelResult result = ui.cancel();
 	if (result == ColonyUI::CancelResult::Nothing && from_escape)
 		ui.showMessage("Nothing to cancel. Close the window to quit (the menu arrives in P10).");
@@ -410,6 +508,20 @@ void Game::handleUiAction(UiAction action)
 	case UiAction::SelectOccupant:    // P05B dome popup: open the clicked occupant's popup
 		if (ui.getClickedOccupant() != INVALID_COLONIST)
 			ui.select(ui.getClickedOccupant());
+		break;
+	case UiAction::SelectBuildTab:
+	{
+		// A new tab selects its first item unless the selection is already on it.
+		const BuildMenuItem* item = ui.getSelectedBuildItem();
+		const std::vector<int> visible = ui.getVisibleBuildItems();
+		if ((!item || item->tab != ui.getBuildTab()) && !visible.empty())
+			ui.selectBuildItem(visible.front());
+		break;
+	}
+	case UiAction::SelectBuildItem:
+		if (const BuildMenuItem* item = ui.getSelectedBuildItem())
+			ui.showMessage(item->label + " (" + item->cost + "): " +
+				(isCorridorSelected() ? "press and drag from the base, R flips the second lane" : "click to place, R rotates"));
 		break;
 	case UiAction::ToggleBuildMode:   // ColonyUI already switched the mode
 	case UiAction::CloseSelection:    // ColonyUI already cleared the selection
@@ -507,12 +619,25 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 	{
 	case SDLK_ESCAPE: cancelCurrent(true); break; // cancel/close; never quits (P10 adds the menu)
 	case SDLK_b: ui.setBuildMode(!ui.isBuildMode()); break;
-	case SDLK_r: if (ui.isBuildMode()) ui.rotateGhost(); break;
+	case SDLK_r:
+		if (ui.isBuildMode())
+		{
+			// Buildings: R rotates 90 deg. Corridors: R switches horizontal / vertical (lanes
+			// one above the other or left and right); Shift+R flips the second lane's side.
+			if (isCorridorSelected() && (event.keysym.mod & KMOD_SHIFT))
+				ui.flipCorridorSide();
+			else
+				ui.rotateGhost();
+		}
+		break;
 	case SDLK_SPACE: togglePause(); break;
 	case SDLK_MINUS: case SDLK_KP_MINUS: setSpeedLevel(speed_level - 1); break;
 	case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setSpeedLevel(speed_level + 1); break;
 		// P03 navigation debug keys (the GDD controls leave F3-F8 free); gameplay
 		// changes go through the command queue like any player order.
+		// Development tools: F1 infinite resources (free building), F2 needs always at 100.
+	case SDLK_F1: queueCommand(GameCommand::setInfiniteResources(!simulation.hasInfiniteResources())); break;
+	case SDLK_F2: queueCommand(GameCommand::setInfiniteNeeds(!simulation.hasInfiniteNeeds())); break;
 	case SDLK_F3: handleUiAction(UiAction::ToggleOverlay); break;
 	case SDLK_F4: queueCommand(GameCommand::placeDebugObstacleAhead(getDebugColonist())); break;
 	case SDLK_F6: queueCommand(GameCommand::clearDebugObstacles()); break;
@@ -545,6 +670,14 @@ void Game::onMouseButtonDown(SDL_MouseButtonEvent event)
 		handleUiAction(result.action);
 		world_press_active = !result.consumed;
 		world_press_position.set(x, y);
+		// P07: in build mode a press on the ground starts a corridor drag.
+		Cell cell;
+		if (world_press_active && ui.isBuildMode() && isCorridorSelected() && pointerCell(x, y, cell))
+		{
+			corridor_dragging = true;
+			corridor_release_pending = false;
+			corridor_drag_start = cell;
+		}
 	}
 	else if (event.button == SDL_BUTTON_MIDDLE)
 	{
@@ -567,6 +700,12 @@ void Game::onMouseButtonUp(SDL_MouseButtonEvent event)
 	{
 		const UiPointerResult result = ui.handlePointer(PointerEvent{ PointerType::Up, PointerButton::Left, x, y });
 		handleUiAction(result.action);
+		if (corridor_dragging)
+		{
+			corridor_release_pending = true; // placed in update() with this frame's cursor cell
+			world_press_active = false;
+			return;
+		}
 		const float dx = x - world_press_position.x;
 		const float dy = y - world_press_position.y;
 		if (world_press_active && !result.consumed && dx * dx + dy * dy <= click_slop_pixels * click_slop_pixels)

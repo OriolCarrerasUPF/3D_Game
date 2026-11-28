@@ -99,6 +99,10 @@ private:
 	picking::Ray makePointerRay(float x, float y) const;
 	void processWorldClick();
 	void updatePlacementGhost();
+	// P07: the build panel items from buildings.json (Base / Exterior tabs).
+	void buildMenuFromDefinitions();
+	bool pointerCell(float x, float y, Cell& out_cell) const;
+	bool isCorridorSelected() const;
 	void queueCommand(const GameCommand& command);
 	void applyQueuedCommands();
 	void handleUiAction(UiAction action);
@@ -121,6 +125,11 @@ private:
 	// Build-mode ghost facts for the HUD.
 	bool ghost_visible = false;
 	Cell ghost_cell;
+	Cell ghost_origin;            // footprint origin the next click places
 	bool ghost_valid = false;
 	std::string ghost_status;
+	// P07 corridor drag: press on the ground, drag, release to place the strip.
+	bool corridor_dragging = false;
+	bool corridor_release_pending = false;
+	Cell corridor_drag_start;
 };

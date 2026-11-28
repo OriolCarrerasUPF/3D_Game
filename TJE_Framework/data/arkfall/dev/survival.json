@@ -19,8 +19,8 @@
     {"type": "exit_door", "origin": [22, 30], "quarterTurns": 3},
     {"type": "corridor", "from": [25, 30], "to": [38, 31]},
     {"type": "storage", "origin": [26, 32], "quarterTurns": 0},
-    {"type": "oxygenator", "origin": [30, 28], "quarterTurns": 1},
-    {"type": "greenhouse", "origin": [32, 32], "quarterTurns": 0},
+    {"type": "oxygenator", "origin": [26, 26], "quarterTurns": 0},
+    {"type": "greenhouse", "origin": [31, 32], "quarterTurns": 0},
     {"type": "water_extractor", "origin": [40, 40], "quarterTurns": 0},
     {"type": "solar_panel", "origin": [40, 50], "quarterTurns": 0}
   ]

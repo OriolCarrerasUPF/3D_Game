@@ -63,9 +63,26 @@ enum class DepositType : std::uint8_t
 
 struct DepositDefinition
 {
+	// A deposit covers deposit_size x deposit_size cells (4 x 4) from its anchor (the lowest x/z
+	// corner); every one of them blocks navigation, and a mine must cover all of them.
+	static constexpr int deposit_size = 4;
+
 	std::string id;
 	DepositType type = DepositType::Iron;
-	Cell cell;   // anchor cell; also blocks navigation
+	Cell cell;   // anchor cell (lowest x and z)
+
+	std::vector<Cell> cells() const
+	{
+		std::vector<Cell> out;
+		for (int dz = 0; dz < deposit_size; ++dz)
+			for (int dx = 0; dx < deposit_size; ++dx)
+				out.push_back(Cell{ cell.x + dx, cell.z + dz });
+		return out;
+	}
+	bool contains(Cell other) const
+	{
+		return other.x >= cell.x && other.x < cell.x + deposit_size && other.z >= cell.z && other.z < cell.z + deposit_size;
+	}
 };
 
 // ---------------------------------------------------------------------------
@@ -188,8 +205,8 @@ struct Route
 // The UI and input never change the simulation directly: they queue a GameCommand
 // and ColonySimulation::apply() returns a CommandResult. Commands are applied once
 // per frame, FIFO, before that frame's ticks (also while paused). AssignJob is the
-// P05 role order from the colonist popup; later steps add PlaceBuilding (P07),
-// CallRocket (P09) and Restart (P10).
+// P05 role order from the colonist popup; PlaceBuilding and PlaceCorridorStrip are the
+// P07 build orders (paid at placement); later steps add CallRocket (P09) and Restart (P10).
 // ---------------------------------------------------------------------------
 
 enum class CommandKind : std::uint8_t
@@ -198,7 +215,11 @@ enum class CommandKind : std::uint8_t
 	ToggleDebugObstacle,       // P03 debug: block/unblock one cell
 	ClearDebugObstacles,       // P03 debug: remove every debug obstacle
 	SetDoorOpen,               // debug: open/close a completed Exit Door (door index)
-	AssignJob                  // P05: change a colonist's role (releases its work slot)
+	AssignJob,                 // P05: change a colonist's role (releases its work slot)
+	PlaceBuilding,             // P07: pay and place one blueprint (type, origin, quarter turns)
+	PlaceCorridorStrip,        // P07: pay and place a dragged 2-cell corridor strip (start, cursor, orientation, side)
+	SetInfiniteResources,      // dev tool (F1): construction is free and never refused for its cost
+	SetInfiniteNeeds           // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
 };
 
 struct GameCommand
@@ -209,6 +230,11 @@ struct GameCommand
 	std::uint32_t index = 0;   // door index for SetDoorOpen
 	bool flag = false;         // open/close for SetDoorOpen
 	Job job = Job::Engineer;   // new role for AssignJob
+	BuildingType building_type = BuildingType::Storage; // PlaceBuilding
+	int quarter_turns = 0;     // PlaceBuilding
+	Cell cell_to;              // PlaceCorridorStrip: cell under the cursor (cell = drag start)
+	int side = 1;              // PlaceCorridorStrip: +1 / -1, side of the second lane
+	bool along_x = true;       // PlaceCorridorStrip: runs along X (lanes stacked in Z) or along Z (lanes side by side in X)
 
 	static GameCommand placeDebugObstacleAhead(ColonistId id)
 	{
@@ -238,6 +264,39 @@ struct GameCommand
 		command.flag = open;
 		return command;
 	}
+	static GameCommand placeBuilding(BuildingType type, Cell origin, int turns)
+	{
+		GameCommand command;
+		command.kind = CommandKind::PlaceBuilding;
+		command.building_type = type;
+		command.cell = origin;
+		command.quarter_turns = turns;
+		return command;
+	}
+	static GameCommand placeCorridorStrip(Cell start, Cell cursor, bool runs_along_x, int lane_side)
+	{
+		GameCommand command;
+		command.kind = CommandKind::PlaceCorridorStrip;
+		command.cell = start;
+		command.cell_to = cursor;
+		command.side = lane_side < 0 ? -1 : 1;
+		command.along_x = runs_along_x;
+		return command;
+	}
+	static GameCommand setInfiniteResources(bool enabled)
+	{
+		GameCommand command;
+		command.kind = CommandKind::SetInfiniteResources;
+		command.flag = enabled;
+		return command;
+	}
+	static GameCommand setInfiniteNeeds(bool enabled)
+	{
+		GameCommand command;
+		command.kind = CommandKind::SetInfiniteNeeds;
+		command.flag = enabled;
+		return command;
+	}
 	static GameCommand assignJob(ColonistId id, Job new_job)
 	{
 		GameCommand command;
@@ -256,4 +315,5 @@ struct CommandResult
 	std::string code;
 	std::string detail;
 	Cell cell;                 // affected cell, when there is one
+	std::vector<BuildingId> buildings; // P07: blueprints created by a build order
 };

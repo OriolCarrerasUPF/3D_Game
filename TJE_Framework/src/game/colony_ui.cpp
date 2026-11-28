@@ -12,8 +12,12 @@ namespace
 	constexpr float job_button_height = 24.0f;
 	constexpr float popup_margin = 10.0f;
 	constexpr float close_size = 22.0f;
-	constexpr float build_panel_width = 560.0f;
-	constexpr float build_panel_height = 62.0f;
+	constexpr float build_panel_width = 880.0f;
+	constexpr float build_panel_height = 112.0f;   // tabs + title, item row, ghost status
+	constexpr float build_tab_width = 86.0f;
+	constexpr float build_row_height = 22.0f;
+	constexpr float build_item_height = 40.0f;
+	constexpr float build_gap = 6.0f;
 
 	float buttonWidth(UiButton button)
 	{
@@ -136,6 +140,87 @@ UiButton ColonyUI::buttonAt(float x, float y) const
 	return UiButton::None;
 }
 
+void ColonyUI::setBuildMenu(const std::vector<BuildMenuItem>& items)
+{
+	build_items = items;
+	if (selected_item >= static_cast<int>(build_items.size()))
+		selected_item = -1;
+	if (selected_item < 0)
+	{
+		const std::vector<int> visible = getVisibleBuildItems();
+		selected_item = visible.empty() ? -1 : visible.front();
+	}
+}
+
+void ColonyUI::setBuildTab(int tab)
+{
+	build_tab = std::clamp(tab, 0, build_tab_count - 1);
+}
+
+const char* ColonyUI::buildTabLabel(int tab)
+{
+	return tab == exterior_tab ? "Exterior" : "Base";
+}
+
+std::vector<int> ColonyUI::getVisibleBuildItems() const
+{
+	std::vector<int> visible;
+	for (int i = 0; i < static_cast<int>(build_items.size()) && static_cast<int>(visible.size()) < max_build_items_per_tab; ++i)
+		if (build_items[static_cast<std::size_t>(i)].tab == build_tab)
+			visible.push_back(i);
+	return visible;
+}
+
+UiRect ColonyUI::getBuildTabRect(int tab) const
+{
+	return UiRect{ build_panel.x + 12.0f + tab * (build_tab_width + build_gap), build_panel.y + 8.0f, build_tab_width, build_row_height };
+}
+
+UiRect ColonyUI::getBuildItemRect(int visible_slot) const
+{
+	const float inner = build_panel.w - 24.0f;
+	const float item_w = (inner - (max_build_items_per_tab - 1) * build_gap) / max_build_items_per_tab;
+	return UiRect{ build_panel.x + 12.0f + visible_slot * (item_w + build_gap), build_panel.y + 8.0f + build_row_height + 6.0f,
+		item_w, build_item_height };
+}
+
+void ColonyUI::selectBuildItem(int index)
+{
+	if (index >= 0 && index < static_cast<int>(build_items.size()))
+	{
+		selected_item = index;
+		build_tab = build_items[static_cast<std::size_t>(index)].tab;
+	}
+}
+
+const BuildMenuItem* ColonyUI::getSelectedBuildItem() const
+{
+	if (selected_item < 0 || selected_item >= static_cast<int>(build_items.size()))
+		return nullptr;
+	return &build_items[static_cast<std::size_t>(selected_item)];
+}
+
+int ColonyUI::buildTabAt(float x, float y) const
+{
+	if (!build_mode)
+		return -1;
+	for (int tab = 0; tab < build_tab_count; ++tab)
+		if (getBuildTabRect(tab).contains(x, y))
+			return tab;
+	return -1;
+}
+
+int ColonyUI::buildItemAt(float x, float y) const
+{
+	if (!build_mode)
+		return -1;
+	const std::vector<int> visible = getVisibleBuildItems();
+	for (std::size_t slot = 0; slot < visible.size(); ++slot)
+		if (getBuildItemRect(static_cast<int>(slot)).contains(x, y))
+			return visible[slot];
+	return -1;
+}
+
 bool ColonyUI::isPointerOverUi(float x, float y) const
 {
 	return top_bar.contains(x, y) || resource_bar.contains(x, y) || help_bar.contains(x, y) ||
@@ -148,6 +233,8 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 	UiPointerResult result;
 	hovered = buttonAt(event.x, event.y);
 	hovered_row = hovered == UiButton::None ? occupantRowAt(event.x, event.y) : -1;
+	hovered_tab = hovered == UiButton::None ? buildTabAt(event.x, event.y) : -1;
+	hovered_item = hovered == UiButton::None ? buildItemAt(event.x, event.y) : -1;
 	const bool over_ui = isPointerOverUi(event.x, event.y);
 
 	if (event.type == PointerType::Move)
@@ -177,6 +264,18 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 			capture = Capture::OccupantRow;
 			result.consumed = true;
 		}
+		else if (hovered_tab >= 0)
+		{
+			pressed_tab = hovered_tab;
+			capture = Capture::BuildTab;
+			result.consumed = true;
+		}
+		else if (hovered_item >= 0)
+		{
+			pressed_item = hovered_item;
+			capture = Capture::BuildItem;
+			result.consumed = true;
+		}
 		else if (over_ui)
 		{
 			capture = Capture::Panel;
@@ -194,11 +293,31 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 	const Capture previous_capture = capture;
 	const UiButton previous_pressed = pressed;
 	const int previous_row = pressed_row;
+	const int previous_tab = pressed_tab;
+	const int previous_item = pressed_item;
 	capture = Capture::None;
 	pressed = UiButton::None;
 	pressed_row = -1;
+	pressed_tab = -1;
+	pressed_item = -1;
 	switch (previous_capture)
 	{
+	case Capture::BuildTab:
+		result.consumed = true;
+		if (hovered_tab == previous_tab && previous_tab >= 0)
+		{
+			setBuildTab(previous_tab);
+			result.action = UiAction::SelectBuildTab;
+		}
+		return result;
+	case Capture::BuildItem:
+		result.consumed = true;
+		if (hovered_item == previous_item && previous_item >= 0)
+		{
+			selectBuildItem(previous_item);
+			result.action = UiAction::SelectBuildItem;
+		}
+		return result;
 	case Capture::OccupantRow:
 		result.consumed = true;
 		if (hovered_row == previous_row && previous_row >= 0 && previous_row < static_cast<int>(occupants.size()))
@@ -353,7 +472,7 @@ const std::vector<std::string>& ColonyUI::requiredMaterialIds()
 		"ui_panel", "ui_button", "ui_button_hover", "ui_button_active", "ui_bar_back",
 		"ui_need_hunger", "ui_need_thirst", "ui_need_oxygen",
 		// World markers drawn by ColonyWorld
-		"ui_selection", "ui_ghost_valid", "ui_ghost_invalid", "ui_progress", "ui_access",
+		"ui_selection", "ui_ghost_valid", "ui_ghost_invalid", "ui_progress", "ui_access", "ui_blueprint",
 		"debug_blocked", "debug_door_open", "debug_door_closed", "debug_path" };
 	return ids;
 }

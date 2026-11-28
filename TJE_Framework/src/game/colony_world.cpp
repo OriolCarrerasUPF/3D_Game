@@ -180,7 +180,9 @@ bool ColonyWorld::buildStaticViews(const SceneLoadResult& scene, DataLoadError& 
 		const AssetDefinition* asset = nullptr;
 		const SemanticMaterial* material = nullptr;
 		std::vector<Matrix44> transforms;
+		std::vector<std::size_t> deposit_rocks;   // indices into pending_rocks
 	};
+	std::vector<DepositRock> pending_rocks;
 	std::map<std::pair<std::string, std::string>, InstanceGroup> groups;
 	SurfaceHeightMap pending_heights;
 
@@ -213,6 +215,19 @@ bool ColonyWorld::buildStaticViews(const SceneLoadResult& scene, DataLoadError& 
 		InstanceGroup& group = groups[{ instance.asset_id, instance.material_id }];
 		group.asset = asset;
 		group.material = material;
+		// Deposit rocks (assets "*_deposit") can be hidden later, by a mine built on them.
+		const std::string suffix = "_deposit";
+		if (instance.asset_id.size() > suffix.size() &&
+			instance.asset_id.compare(instance.asset_id.size() - suffix.size(), suffix.size(), suffix) == 0)
+		{
+			DepositRock rock;
+			rock.index = group.transforms.size();
+			rock.transform = transform;
+			rock.x = instance.position.x;
+			rock.z = instance.position.z;
+			group.deposit_rocks.push_back(pending_rocks.size());
+			pending_rocks.push_back(rock);
+		}
 		group.transforms.push_back(transform);
 	}
 
@@ -225,11 +240,14 @@ bool ColonyWorld::buildStaticViews(const SceneLoadResult& scene, DataLoadError& 
 			continue;
 		std::unique_ptr<EntityMesh> view = makeView(*group.asset, *group.material);
 		view->setInstances(group.transforms);
+		for (std::size_t rock : group.deposit_rocks)
+			pending_rocks[rock].view = view.get();
 		pending_instance_count += group.transforms.size();
 		pending_views.push_back(std::move(view));
 	}
 
 	static_views.swap(pending_views);
+	deposit_rocks.swap(pending_rocks);
 	instance_count = pending_instance_count;
 	surface_heights = pending_heights;
 	static_surface_heights = pending_heights;
@@ -242,6 +260,7 @@ void ColonyWorld::syncVisuals(const ColonySimulation& simulation, float alpha)
 {
 	alpha = std::clamp(alpha, 0.0f, 1.0f);
 	syncBuildings(simulation);
+	syncDepositRocks(simulation);
 	if (corridor_revision != simulation.getGrid().getRevision())
 		syncCorridorPieces(simulation);
 	syncColonists(simulation, alpha);
@@ -251,7 +270,8 @@ void ColonyWorld::syncVisuals(const ColonySimulation& simulation, float alpha)
 	updateRouteOverlay(simulation, alpha);
 	updateSelectionOverlay();
 	updateBuildingSelectionOverlay(simulation);
-	updateGhostOverlay(grid);
+	updateBlueprintOverlay(simulation);
+	updateGhostOverlay(simulation);
 }
 
 void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha)
@@ -312,12 +332,54 @@ void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha)
 	}
 }
 
+void ColonyWorld::syncDepositRocks(const ColonySimulation& simulation)
+{
+	// Cells of the deposits that a completed mine stands on (a mine blueprint keeps the rock).
+	std::vector<Cell> covered;
+	const std::vector<DepositDefinition>& deposits = simulation.getScenario().deposits;
+	for (const BuildingRecord& building : simulation.getBuildings())
+		if (building.isComplete() && building.deposit_index && *building.deposit_index < deposits.size())
+			for (Cell cell : deposits[*building.deposit_index].cells())
+				covered.push_back(cell);
+
+	// Picking boxes: the 4 x 4 cells up to the rock height; a covered deposit is picked
+	// through its mine instead.
+	const NavigationGrid& grid = simulation.getGrid();
+	const float cell_size = grid.getCellSize();
+	constexpr float rock_height = 2.2f;
+	deposit_boxes.assign(deposits.size(), DepositBox{});
+	for (std::size_t i = 0; i < deposits.size(); ++i)
+	{
+		const Cell anchor = deposits[i].cell;
+		const float size = static_cast<float>(DepositDefinition::deposit_size) * cell_size;
+		const float x0 = grid.getOriginX() + static_cast<float>(anchor.x) * cell_size;
+		const float z0 = grid.getOriginZ() + static_cast<float>(anchor.z) * cell_size;
+		deposit_boxes[i].box_min = Vector3(x0, 0.0f, z0);
+		deposit_boxes[i].box_max = Vector3(x0 + size, rock_height, z0 + size);
+		deposit_boxes[i].pickable = std::find(covered.begin(), covered.end(), anchor) == covered.end();
+	}
+	for (DepositRock& rock : deposit_rocks)
+	{
+		Cell cell;
+		const bool hide = rock.view && grid.worldToCell(rock.x, rock.z, cell) &&
+			std::find(covered.begin(), covered.end(), cell) != covered.end();
+		if (!rock.view || hide == rock.hidden)
+			continue;
+		Matrix44 collapsed;
+		collapsed.setScale(0.0f, 0.0f, 0.0f);
+		rock.view->setInstance(rock.index, hide ? collapsed : rock.transform);
+		rock.hidden = hide;
+	}
+}
+
 void ColonyWorld::syncBuildings(const ColonySimulation& simulation)
 {
-	// Remove views of buildings that no longer exist (restart; demolition is not in the MVP).
+	// Remove views of buildings that no longer exist (restart; demolition is not in the MVP)
+	// and of blueprints that just completed (P07: they get their models below).
 	for (auto it = building_views.begin(); it != building_views.end();)
 	{
-		if (!simulation.findBuilding(it->first))
+		const BuildingRecord* record = simulation.findBuilding(it->first);
+		if (!record || record->isComplete() != it->second.complete)
 		{
 			for (DynamicViewId view : it->second.views)
 				destroyDynamicView(view);
@@ -332,7 +394,7 @@ void ColonyWorld::syncBuildings(const ColonySimulation& simulation)
 	for (const BuildingRecord& building : simulation.getBuildings())
 	{
 		if (building_views.count(building.id))
-			continue; // buildings never move: posed once
+			continue; // buildings never move: posed once (again when a blueprint completes)
 		const BuildingDefinition* def = simulation.findDefinition(building.type);
 		if (!def || building.footprint_cells.empty())
 			continue;
@@ -353,8 +415,10 @@ void ColonyWorld::syncBuildings(const ColonySimulation& simulation)
 		const Vector3 centre((min_x + max_x) * 0.5f, 0.0f, (min_z + max_z) * 0.5f);
 
 		BuildingView view;
+		view.complete = building.isComplete();
 		float top = min_building_pick_height;
-		for (const BuildingVisualDefinition& visual : def->visuals)
+		// A blueprint is drawn by updateBlueprintOverlay; it is pickable as a low box.
+		for (const BuildingVisualDefinition& visual : building.isComplete() ? def->visuals : std::vector<BuildingVisualDefinition>())
 		{
 			DataLoadError error;
 			const DynamicViewId id = createDynamicView(visual.asset_id, visual.material_id, error);
@@ -367,8 +431,8 @@ void ColonyWorld::syncBuildings(const ColonySimulation& simulation)
 				top = std::max(top, asset->picking_bounds_max.y * visual.scale + visual.offset.y);
 			view.views.push_back(id);
 		}
-		// Corridors and airlocks have a floor: colonists walking there stand on it.
-		if (def->hasWalkableFootprint())
+		// Corridors and airlocks have a floor once built: colonists walking there stand on it.
+		if (def->hasWalkableFootprint() && building.isComplete())
 			surface_heights.addSurface(min_x, min_z, max_x, max_z, baseFloorHeight());
 		view.box_min = Vector3(min_x, 0.0f, min_z);
 		view.box_max = Vector3(max_x, top, max_z);
@@ -456,6 +520,15 @@ void ColonyWorld::updateBuildingSelectionOverlay(const ColonySimulation& simulat
 		for (Cell cell : building->access_cells)
 			addCellQuad(access, grid, cell, grid.getCellSize() * 0.2f, cell_marker_lift);
 	}
+	else if (selected_deposit >= 0 && static_cast<std::size_t>(selected_deposit) < deposit_boxes.size())
+	{
+		// A selected deposit: outline its 4 x 4 cells on the ground.
+		const Vector3& lo = deposit_boxes[static_cast<std::size_t>(selected_deposit)].box_min;
+		const Vector3& hi = deposit_boxes[static_cast<std::size_t>(selected_deposit)].box_max;
+		const float y = getVisualGroundHeight((lo.x + hi.x) * 0.5f, (lo.z + hi.z) * 0.5f) + selection_lift;
+		const Vector3 a(lo.x, y, lo.z), b(hi.x, y, lo.z), c(hi.x, y, hi.z), d(lo.x, y, hi.z);
+		outline.insert(outline.end(), { a, b, b, c, c, d, d, a });
+	}
 	setOverlayLayer("building_selection", "ui_selection", OverlayPrimitive::Lines, outline, false);
 	setOverlayLayer("building_access", "ui_access", OverlayPrimitive::Triangles, access, false);
 }
@@ -484,7 +557,7 @@ void ColonyWorld::clearSimulationViews()
 	selected_building = INVALID_BUILDING;
 	overlay_revision = std::numeric_limits<std::uint64_t>::max();
 	selected_colonist = INVALID_COLONIST;
-	ghost = PlacementGhost();
+	ghost = PlacementPreview();
 	clearOverlayLayers();
 }
 
@@ -569,35 +642,152 @@ void ColonyWorld::updateSelectionOverlay()
 	setOverlayLayer("selection", "ui_selection", OverlayPrimitive::Lines, ring, false);
 }
 
-void ColonyWorld::setPlacementGhost(bool visible, Cell cell, bool valid, int quarter_turns)
+void ColonyWorld::updateBlueprintOverlay(const ColonySimulation& simulation)
 {
-	ghost.visible = visible;
-	ghost.cell = cell;
-	ghost.valid = valid;
-	ghost.quarter_turns = ((quarter_turns % 4) + 4) % 4;
+	// Blueprints: a translucent footprint and a progress bar along its first row.
+	const NavigationGrid& grid = simulation.getGrid();
+	std::vector<Vector3> cells;
+	std::vector<Vector3> progress;
+	for (const BuildingRecord& building : simulation.getBuildings())
+	{
+		if (building.isComplete() || building.footprint_cells.empty())
+			continue;
+		for (Cell cell : building.footprint_cells)
+			addCellQuad(cells, grid, cell, grid.getCellSize() * 0.06f, cell_marker_lift);
+		const BuildingDefinition* def = simulation.findDefinition(building.type);
+		const float total = def ? def->construction_seconds : 0.0f;
+		const float fraction = total > 0.0f ? std::clamp(building.construction_progress / total, 0.0f, 1.0f) : 0.0f;
+		if (fraction <= 0.0f)
+			continue;
+		const auto view = building_views.find(building.id);
+		if (view == building_views.end())
+			continue;
+		const Vector3& lo = view->second.box_min;
+		const Vector3& hi = view->second.box_max;
+		const float y = getVisualGroundHeight(lo.x, lo.z) + cell_marker_lift + 0.02f;
+		const float x1 = lo.x + (hi.x - lo.x) * fraction;
+		const float z0 = lo.z + 0.08f, z1 = lo.z + 0.28f;
+		progress.insert(progress.end(), { Vector3(lo.x, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1),
+			Vector3(lo.x, y, z0), Vector3(x1, y, z1), Vector3(lo.x, y, z1) });
+	}
+	setOverlayLayer("blueprints", "ui_blueprint", OverlayPrimitive::Triangles, cells, false);
+	setOverlayLayer("blueprint_progress", "ui_progress", OverlayPrimitive::Triangles, progress, false);
 }
 
-void ColonyWorld::updateGhostOverlay(const NavigationGrid& grid)
+void ColonyWorld::updateGhostOverlay(const ColonySimulation& simulation)
 {
-	std::vector<Vector3> quad;
-	std::vector<Vector3> arrow;
-	if (ghost.visible && grid.inBounds(ghost.cell))
+	const NavigationGrid& grid = simulation.getGrid();
+	std::vector<Vector3> valid;
+	std::vector<Vector3> invalid;
+	std::vector<Vector3> access;
+	std::vector<Vector3> lines;
+	if (ghost.visible)
 	{
-		addCellQuad(quad, grid, ghost.cell, grid.getCellSize() * 0.04f, cell_marker_lift + 0.01f);
-		// Facing arrow for the current quarter turn (world_transform yaw convention).
-		const Vector3 c = grid.cellCenter(ghost.cell);
-		const float y = getVisualGroundHeight(c.x, c.z) + route_lift;
-		const Vector3 facing = world_transform::directionFromYaw(ghost.quarter_turns * 0.5f * PI);
-		const Vector3 side(facing.z, 0.0f, -facing.x);
-		const Vector3 tip(c.x + facing.x * 0.45f, y, c.z + facing.z * 0.45f);
-		const Vector3 base(c.x - facing.x * 0.3f, y, c.z - facing.z * 0.3f);
-		arrow.insert(arrow.end(), { base, tip,
-			tip, Vector3(tip.x - facing.x * 0.2f + side.x * 0.15f, y, tip.z - facing.z * 0.2f + side.z * 0.15f),
-			tip, Vector3(tip.x - facing.x * 0.2f - side.x * 0.15f, y, tip.z - facing.z * 0.2f - side.z * 0.15f) });
+		const float inset = grid.getCellSize() * 0.04f;
+		for (Cell cell : ghost.valid_cells)
+			if (grid.inBounds(cell))
+				addCellQuad(valid, grid, cell, inset, cell_marker_lift + 0.01f);
+		for (Cell cell : ghost.invalid_cells)
+			if (grid.inBounds(cell))
+				addCellQuad(invalid, grid, cell, inset, cell_marker_lift + 0.01f);
+		for (Cell cell : ghost.access_cells)
+			if (grid.inBounds(cell))
+				addCellQuad(access, grid, cell, grid.getCellSize() * 0.25f, cell_marker_lift + 0.015f);
+		if (ghost.show_arrow && grid.inBounds(ghost.arrow_cell))
+		{
+			// Facing arrow for the current quarter turn (world_transform yaw convention).
+			const Vector3 c = grid.cellCenter(ghost.arrow_cell);
+			const float y = getVisualGroundHeight(c.x, c.z) + route_lift;
+			const Vector3 facing = world_transform::directionFromYaw(ghost.quarter_turns * 0.5f * PI);
+			const Vector3 side(facing.z, 0.0f, -facing.x);
+			const Vector3 tip(c.x + facing.x * 0.45f, y, c.z + facing.z * 0.45f);
+			const Vector3 base(c.x - facing.x * 0.3f, y, c.z - facing.z * 0.3f);
+			lines.insert(lines.end(), { base, tip,
+				tip, Vector3(tip.x - facing.x * 0.2f + side.x * 0.15f, y, tip.z - facing.z * 0.2f + side.z * 0.15f),
+				tip, Vector3(tip.x - facing.x * 0.2f - side.x * 0.15f, y, tip.z - facing.z * 0.2f - side.z * 0.15f) });
+		}
+		if (!ghost.new_corridor_cells.empty())
+		{
+			// Arches and junction caps the strip would add (C5.2): the pieces of the layout
+			// with the new cells that the current layout does not have.
+			base_layout::CellSet corridor, inside;
+			for (int z = 0; z < grid.getHeight(); ++z)
+				for (int x = 0; x < grid.getWidth(); ++x)
+					if (grid.getZone(Cell{ x, z }) == Zone::Inside)
+						inside.insert({ x, z });
+			for (const BuildingRecord& building : simulation.getBuildings())
+			{
+				const BuildingDefinition* def = simulation.findDefinition(building.type);
+				if (!def)
+					continue;
+				if (def->placement == PlacementKind::Corridor)
+					for (Cell c : building.footprint_cells)
+					{
+						corridor.insert(base_layout::key(c));
+						inside.insert(base_layout::key(c));
+					}
+				else if (def->placement == PlacementKind::Airlock)
+					for (Cell c : building.inside_cells)
+						inside.insert(base_layout::key(c));
+				else if (def->isDome())
+					for (Cell c : building.footprint_cells)
+						inside.erase(base_layout::key(c));
+			}
+			auto roofPieces = [](const base_layout::CellSet& corridor_cells, const base_layout::CellSet& inside_cells) {
+				std::vector<base_layout::Piece> pieces = base_layout::archPieces(corridor_cells, inside_cells);
+				const std::vector<base_layout::Piece> caps = base_layout::junctionPieces(corridor_cells, inside_cells);
+				pieces.insert(pieces.end(), caps.begin(), caps.end());
+				return pieces;
+			};
+			const std::vector<base_layout::Piece> before = roofPieces(corridor, inside);
+			for (Cell c : ghost.new_corridor_cells)
+			{
+				corridor.insert(base_layout::key(c));
+				inside.insert(base_layout::key(c));
+			}
+			const float cell = grid.getCellSize();
+			for (const base_layout::Piece& piece : roofPieces(corridor, inside))
+			{
+				const bool existed = std::any_of(before.begin(), before.end(), [&piece](const base_layout::Piece& old) {
+					return old.kind == piece.kind && std::fabs(old.x - piece.x) < 1e-4f && std::fabs(old.z - piece.z) < 1e-4f &&
+						std::fabs(old.yaw_degrees - piece.yaw_degrees) < 1e-4f;
+				});
+				if (existed)
+					continue;
+				const Vector3 centre(grid.getOriginX() + piece.x * cell, 0.0f, grid.getOriginZ() + piece.z * cell);
+				const float yaw = piece.yaw_degrees * DEG2RAD;
+				auto arc = [&](const Vector3& from, const Vector3& to, float top) {
+					// A rounded rib from rail height (2.3 m) up to `top` and down again.
+					const int segments = 8;
+					Vector3 previous;
+					for (int i = 0; i <= segments; ++i)
+					{
+						const float t = static_cast<float>(i) / segments;
+						const float u = 2.0f * t - 1.0f;
+						Vector3 point = centre + rotateXZ(from * (1.0f - t) + to * t, yaw) * cell;
+						point.y = 2.3f + (top - 2.3f) * (1.0f - u * u);
+						if (i > 0)
+						{
+							lines.push_back(previous);
+							lines.push_back(point);
+						}
+						previous = point;
+					}
+				};
+				if (piece.kind == base_layout::PieceKind::Arch)
+					arc(Vector3(-1.0f, 0.0f, 0.0f), Vector3(1.0f, 0.0f, 0.0f), 2.92f);
+				else
+				{
+					arc(Vector3(-1.0f, 0.0f, -1.0f), Vector3(1.0f, 0.0f, 1.0f), 3.02f);
+					arc(Vector3(-1.0f, 0.0f, 1.0f), Vector3(1.0f, 0.0f, -1.0f), 3.02f);
+				}
+			}
+		}
 	}
-	setOverlayLayer("ghost_valid", "ui_ghost_valid", OverlayPrimitive::Triangles, ghost.valid ? quad : std::vector<Vector3>(), false);
-	setOverlayLayer("ghost_invalid", "ui_ghost_invalid", OverlayPrimitive::Triangles, ghost.valid ? std::vector<Vector3>() : quad, false);
-	setOverlayLayer("ghost_arrow", "ui_selection", OverlayPrimitive::Lines, arrow, false);
+	setOverlayLayer("ghost_valid", "ui_ghost_valid", OverlayPrimitive::Triangles, valid, false);
+	setOverlayLayer("ghost_invalid", "ui_ghost_invalid", OverlayPrimitive::Triangles, invalid, false);
+	setOverlayLayer("ghost_access", "ui_access", OverlayPrimitive::Triangles, access, false);
+	setOverlayLayer("ghost_arrow", "ui_selection", OverlayPrimitive::Lines, lines, false);
 }
 
 // ---------------------------------------------------------------------------- picking
@@ -650,6 +840,25 @@ bool ColonyWorld::pickBuilding(const picking::Ray& ray, BuildingId& out_id, floa
 		out_id = best_id;
 		out_distance = best;
 	}
+	return found;
+}
+
+bool ColonyWorld::pickDeposit(const picking::Ray& ray, int& out_index, float& out_distance) const
+{
+	bool found = false;
+	float best = std::numeric_limits<float>::max();
+	for (std::size_t i = 0; i < deposit_boxes.size(); ++i)
+	{
+		float t = 0.0f;
+		if (deposit_boxes[i].pickable && picking::intersectAabb(ray, deposit_boxes[i].box_min, deposit_boxes[i].box_max, t) && t < best)
+		{
+			best = t;
+			out_index = static_cast<int>(i);
+			found = true;
+		}
+	}
+	if (found)
+		out_distance = best;
 	return found;
 }
 

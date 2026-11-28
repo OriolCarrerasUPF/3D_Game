@@ -74,6 +74,9 @@ namespace
 				return false;
 			if (!ids.insert(deposit.id).second)
 				return r.fail(childPointer(pointer, "id"), "duplicate id '" + deposit.id + "'");
+			const int far = DepositDefinition::deposit_size - 1;
+			if (deposit.cell.x + far >= scenario.grid.width || deposit.cell.z + far >= scenario.grid.height)
+				return r.fail(childPointer(pointer, "cell"), "the 4 x 4 deposit leaves the grid");
 			scenario.deposits.push_back(deposit);
 		}
 		return true;
@@ -218,7 +221,12 @@ namespace
 		for (std::size_t i = 0; i < scenario.deposits.size(); ++i)
 		{
 			const DepositDefinition& deposit = scenario.deposits[i];
-			occupied[{ deposit.cell.x, deposit.cell.z }] = deposit.id;
+			for (Cell cell : deposit.cells())
+			{
+				const auto inserted = occupied.emplace(std::make_pair(cell.x, cell.z), deposit.id);
+				if (!inserted.second)
+					return r.fail(childPointer("/deposits", i), "overlaps '" + inserted.first->second + "' at " + describeCell(cell));
+			}
 		}
 		for (std::size_t i = 0; i < scenario.static_blockers.size(); ++i)
 		{
@@ -304,7 +312,8 @@ NavigationGrid buildNavigationGrid(const ScenarioDefinition& scenario)
 	NavigationGrid grid(scenario.grid.width, scenario.grid.height, scenario.grid.cell_size,
 		scenario.grid.origin_x, scenario.grid.origin_z);
 	for (const DepositDefinition& deposit : scenario.deposits)
-		grid.setBlocked(deposit.cell, true);
+		for (Cell cell : deposit.cells())
+			grid.setBlocked(cell, true);
 	for (const StaticBlockerDefinition& blocker : scenario.static_blockers)
 		for (int z = blocker.min.z; z <= blocker.max.z; ++z)
 			for (int x = blocker.min.x; x <= blocker.max.x; ++x)
@@ -365,7 +374,8 @@ bool ScenarioLoader::validateSceneBlockers(const ScenarioDefinition& scenario,
 	std::set<std::string> blocker_ids;
 	for (const DepositDefinition& deposit : scenario.deposits)
 	{
-		blocker_at[{ deposit.cell.x, deposit.cell.z }] = deposit.id;
+		for (Cell cell : deposit.cells())
+			blocker_at[{ cell.x, cell.z }] = deposit.id;
 		blocker_ids.insert(deposit.id);
 	}
 	for (const StaticBlockerDefinition& blocker : scenario.static_blockers)

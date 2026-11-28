@@ -5,6 +5,8 @@
 // ColonyUI owns what the player is doing with the interface: the selected colonist or
 // building (P05), build mode and its ghost rotation, the pressed button and the toast
 // message. It
+// P07: the build panel has two tabs (Base: Exit Door, Corridor and the domes; Exterior)
+// whose items Game fills from buildings.json; the selected item is what build mode places.
 // receives pointer events BEFORE the world (UI first), says whether it consumed them
 // and returns a UiAction for Game to execute. It never touches the simulation:
 // gameplay changes go through GameCommand. Drawing lives in ColonyUIRenderer
@@ -41,7 +43,18 @@ enum class UiAction : std::uint8_t
 	AssignEngineer,   // P05 colonist popup: role buttons (Game queues GameCommand::assignJob)
 	AssignMiner,
 	AssignFarmer,
-	SelectOccupant    // P05B dome popup: a row of the occupant list (getClickedOccupant)
+	SelectOccupant,   // P05B dome popup: a row of the occupant list (getClickedOccupant)
+	SelectBuildTab,   // P07 build panel: ColonyUI already switched the tab
+	SelectBuildItem   // P07 build panel: ColonyUI already selected the item
+};
+
+// One entry of the P07 build panel (Game fills them from buildings.json).
+struct BuildMenuItem
+{
+	BuildingType type = BuildingType::Storage;
+	std::string label;     // "Iron Mine"
+	std::string cost;      // "5 Steel, 2 Components"
+	int tab = 0;           // ColonyUI::base_tab or ColonyUI::exterior_tab
 };
 
 enum class PointerType : std::uint8_t { Move, Down, Up };
@@ -91,9 +104,13 @@ public:
 
 	// Selection (IDs only; the popup reads the record from the simulation). A colonist and
 	// a building are never selected at the same time.
-	void select(ColonistId id) { selected_colonist = id; selected_building = INVALID_BUILDING; occupants.clear(); }
-	void selectBuilding(BuildingId id) { selected_building = id; selected_colonist = INVALID_COLONIST; }
-	void clearSelection() { selected_colonist = INVALID_COLONIST; selected_building = INVALID_BUILDING; occupants.clear(); }
+	void select(ColonistId id) { selected_colonist = id; selected_building = INVALID_BUILDING; selected_deposit = no_deposit; occupants.clear(); }
+	void selectBuilding(BuildingId id) { selected_building = id; selected_colonist = INVALID_COLONIST; selected_deposit = no_deposit; }
+	// A resource deposit (index into the scenario deposits) opens its information popup.
+	static constexpr int no_deposit = -1;
+	void selectDeposit(int index) { selected_deposit = index; selected_colonist = INVALID_COLONIST; selected_building = INVALID_BUILDING; occupants.clear(); }
+	int getSelectedDeposit() const { return selected_deposit; }
+	void clearSelection() { selected_colonist = INVALID_COLONIST; selected_building = INVALID_BUILDING; selected_deposit = no_deposit; occupants.clear(); }
 
 	// P05B: colonists inside the selected dome (Game refreshes this every frame). The
 	// first max_occupant_rows are clickable rows at the bottom of the building popup; a
@@ -109,11 +126,37 @@ public:
 	ColonistId getSelectedColonist() const { return selected_colonist; }
 	BuildingId getSelectedBuilding() const { return selected_building; }
 
-	// Build mode shell: ghost rotation in quarter turns (R key). Placement is P07.
+	// ---- P07 build panel ------------------------------------------------------------
+	static constexpr int base_tab = 0;
+	static constexpr int exterior_tab = 1;
+	static constexpr int build_tab_count = 2;
+	static constexpr int max_build_items_per_tab = 8;
+	void setBuildMenu(const std::vector<BuildMenuItem>& items);
+	const std::vector<BuildMenuItem>& getBuildMenu() const { return build_items; }
+	void setBuildTab(int tab);
+	int getBuildTab() const { return build_tab; }
+	static const char* buildTabLabel(int tab);   // "Base", "Exterior"
+	// Indices into getBuildMenu() of the current tab, in menu order (at most 8).
+	std::vector<int> getVisibleBuildItems() const;
+	UiRect getBuildTabRect(int tab) const;
+	UiRect getBuildItemRect(int visible_slot) const;
+	// Selection survives leaving build mode; -1 = nothing selected.
+	void selectBuildItem(int index);
+	int getSelectedBuildIndex() const { return selected_item; }
+	const BuildMenuItem* getSelectedBuildItem() const;
+	int getHoveredBuildItem() const { return hovered_item; }   // menu index or -1
+	int getHoveredBuildTab() const { return hovered_tab; }
+
+	// Build mode: ghost rotation in quarter turns (R key).
 	void setBuildMode(bool enabled);
 	bool isBuildMode() const { return build_mode; }
 	void rotateGhost() { ghost_quarter_turns = (ghost_quarter_turns + 1) % 4; }
 	int getGhostQuarterTurns() const { return ghost_quarter_turns; }
+	// Corridors: R toggles the orientation (even quarter turns = along X, lanes one above
+	// the other; odd = along Z, lanes left and right); Shift+R flips the second lane's side.
+	bool isCorridorAlongX() const { return ghost_quarter_turns % 2 == 0; }
+	void flipCorridorSide() { corridor_side = -corridor_side; }
+	int getCorridorSide() const { return corridor_side; }
 
 	// Escape / right click: closes the innermost open thing (build mode, then the popup).
 	enum class CancelResult : std::uint8_t { Nothing, BuildMode, Selection };
@@ -135,7 +178,7 @@ public:
 	bool isButtonVisible(UiButton button) const;
 	UiButton getHoveredButton() const { return hovered; }
 	UiButton getPressedButton() const { return pressed; }
-	bool isPopupVisible() const { return selected_colonist != INVALID_COLONIST || selected_building != INVALID_BUILDING; }
+	bool isPopupVisible() const { return selected_colonist != INVALID_COLONIST || selected_building != INVALID_BUILDING || selected_deposit != no_deposit; }
 
 	static const char* buttonLabel(UiButton button);
 	static UiAction actionFor(UiButton button);
@@ -152,10 +195,12 @@ public:
 	static const std::vector<std::string>& requiredMaterialIds();
 
 private:
-	enum class Capture : std::uint8_t { None, Button, OccupantRow, Panel, World };
+	enum class Capture : std::uint8_t { None, Button, OccupantRow, BuildTab, BuildItem, Panel, World };
 
 	UiButton buttonAt(float x, float y) const;
 	int occupantRowAt(float x, float y) const;
+	int buildTabAt(float x, float y) const;
+	int buildItemAt(float x, float y) const;   // menu index
 
 	float width = 0.0f;
 	float height = 0.0f;
@@ -168,12 +213,21 @@ private:
 
 	ColonistId selected_colonist = INVALID_COLONIST;
 	BuildingId selected_building = INVALID_BUILDING;
+	int selected_deposit = no_deposit;
 	std::vector<ColonistId> occupants;
 	int hovered_row = -1;
 	int pressed_row = -1;
 	ColonistId clicked_occupant = INVALID_COLONIST;
 	bool build_mode = false;
 	int ghost_quarter_turns = 0;
+	int corridor_side = 1;
+	std::vector<BuildMenuItem> build_items;
+	int build_tab = base_tab;
+	int selected_item = -1;
+	int hovered_item = -1;
+	int pressed_item = -1;
+	int hovered_tab = -1;
+	int pressed_tab = -1;
 	UiButton hovered = UiButton::None;
 	UiButton pressed = UiButton::None;
 	Capture capture = Capture::None;

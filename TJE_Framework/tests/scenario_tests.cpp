@@ -26,7 +26,7 @@ namespace
 			"cargoCapacity": 100,
 			"initialBuildings": [],
 			"debugRoute": { "colonistId": 1, "loop": true, "dwellSeconds": 0.5,
-				"stops": [ { "label": "mine", "cell": [2, 1] }, { "label": "store", "cell": [9, 9] } ] }
+				"stops": [ { "label": "mine", "cell": [5, 1] }, { "label": "store", "cell": [9, 9] } ] }
 		})");
 	}
 

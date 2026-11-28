@@ -205,7 +205,7 @@ TEST_CASE("production: a Miner reserves before walking and produces only while p
 		walked += dt;
 	}
 	CHECK(miner->state == ColonistState::Working);
-	CHECK(mine->footprint_cells.size() == 4u);
+	CHECK(mine->footprint_cells.size() == 16u);
 	bool on_access_cell = false;
 	for (Cell access : mine->access_cells)
 		on_access_cell = on_access_cell || access == miner->last_cell;
@@ -251,7 +251,7 @@ TEST_CASE("production: the spare Miner staffs the processor once ore exists (acc
 	CHECK(!spare->reservation.active());
 	CHECK(spare->status.find("missing Iron ore") != std::string::npos);
 	const ColonistRecord* engineer = simulation.findColonist(7);
-	CHECK(engineer->status.find("no workplace for Engineers") != std::string::npos);
+	CHECK(engineer->status.find("nothing to build") != std::string::npos);
 
 	const BuildingRecord* processor = firstOfType(simulation, BuildingType::IronProcessor);
 	bool staffed = false;
@@ -432,36 +432,36 @@ TEST_CASE("production: placement rules for footprints, deposits, access and the 
 		return simulation.validatePlacement(type, Cell{ x, z }, q).code;
 	};
 	CHECK_EQ(code(BuildingType::CopperMine, 55, 12), std::string("ok"));
-	CHECK_EQ(code(BuildingType::CopperMine, 54, 11), std::string("ok"));      // deposit in another footprint cell
+	CHECK_EQ(code(BuildingType::CopperMine, 54, 11), std::string("needs_deposit")); // covers only part of the 4 x 4 deposit
 	CHECK_EQ(code(BuildingType::IronMine, 20, 10), std::string("needs_deposit"));
 	CHECK_EQ(code(BuildingType::IronMine, 55, 12), std::string("wrong_deposit"));
-	CHECK_EQ(code(BuildingType::IronMine, 7, 11), std::string("deposit_taken"));
+	CHECK_EQ(code(BuildingType::IronMine, 8, 12), std::string("deposit_taken"));
 	CHECK_EQ(code(BuildingType::SolarPanel, 55, 12), std::string("deposit_in_the_way"));
 	CHECK_EQ(code(BuildingType::Storage, 10, 30), std::string("needs_network"));   // no entrance on the base
 	CHECK_EQ(code(BuildingType::SolarPanel, 30, 30), std::string("occupied"));     // on the corridor
-	CHECK_EQ(code(BuildingType::SolarPanel, 35, 31), std::string("on_network"));   // access cell in the corridor
+	CHECK_EQ(code(BuildingType::SolarPanel, 35, 29), std::string("on_network"));   // access cells (34,30),(34,31) in the corridor
 	CHECK_EQ(code(BuildingType::Storage, 27, 33), std::string("occupied"));
 	CHECK_EQ(code(BuildingType::SolarPanel, 17, 29), std::string("spawn_cell"));
 	CHECK_EQ(code(BuildingType::LandingPad, 61, 61), std::string("out_of_bounds"));
-	CHECK_EQ(code(BuildingType::SolarPanel, 28, 32), std::string("blocks_access")); // Storage entrances (28,32),(29,32)
+	CHECK_EQ(code(BuildingType::SolarPanel, 27, 36), std::string("blocks_access")); // Storage candidates (27,36),(28,36)
 	CHECK_EQ(code(BuildingType::Corridor, 35, 30), std::string("ok"));             // grows from the corridor end
-	CHECK_EQ(code(BuildingType::Corridor, 28, 32), std::string("ok"));             // over a dome's entrance candidate
+	CHECK_EQ(code(BuildingType::Corridor, 30, 33), std::string("ok"));             // over a dome's entrance candidate
 	CHECK_EQ(code(BuildingType::Corridor, 40, 40), std::string("needs_network"));
 	CHECK_EQ(code(BuildingType::Corridor, 21, 30), std::string("blocks_access"));  // in front of the airlock apron
 	CHECK_EQ(code(BuildingType::ExitDoor, 40, 40), std::string("ok"));             // a second airlock anywhere outside
 	CHECK_EQ(code(BuildingType::ExitDoor, 23, 26), std::string("ok"));
 	CHECK_EQ(code(BuildingType::ExitDoor, 22, 29), std::string("occupied"));
-	CHECK_EQ(code(BuildingType::Storage, 28, 28, 2), std::string("ok"));            // entrances (28,30),(29,30)
+	CHECK_EQ(code(BuildingType::Storage, 31, 26, 2), std::string("ok"));            // entrances (32,30),(33,30)
 
 	// Rotation: the same transform drives cells and access cells (C5).
-	const PlacementResult rotated = simulation.validatePlacement(BuildingType::Storage, Cell{ 28, 28 }, 2);
+	const PlacementResult rotated = simulation.validatePlacement(BuildingType::Storage, Cell{ 31, 26 }, 2);
 	CHECK(rotated.valid);
-	CHECK_EQ(rotated.footprint_cells.size(), static_cast<std::size_t>(4));
+	CHECK_EQ(rotated.footprint_cells.size(), static_cast<std::size_t>(16));
 	const BuildingDefinition* storage = simulation.findDefinition(BuildingType::Storage);
 	for (std::size_t i = 0; i < storage->access_offsets.size(); ++i)
 	{
-		const Cell offset = footprint::rotateOffset(storage->access_offsets[i], 2, 2, 2);
-		CHECK(rotated.access_cells[i] == (Cell{ 28 + offset.x, 28 + offset.z }));
+		const Cell offset = footprint::rotateOffset(storage->access_offsets[i], 4, 4, 2);
+		CHECK(rotated.access_cells[i] == (Cell{ 31 + offset.x, 26 + offset.z }));
 	}
 	// An airlock's crossings and inside cells rotate with it.
 	const PlacementResult airlock = simulation.validatePlacement(BuildingType::ExitDoor, Cell{ 40, 40 }, 1);

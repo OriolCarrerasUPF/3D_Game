@@ -54,6 +54,44 @@ namespace
 		std::snprintf(text, sizeof(text), "%.2f", value);
 		return text;
 	}
+
+	// "5 Steel, 2 Components" ("nothing" when empty).
+	std::string costText(const ResourceAmounts& cost)
+	{
+		std::string text;
+		for (std::size_t i = 0; i < resource_type_count; ++i)
+		{
+			const ResourceType type = static_cast<ResourceType>(i);
+			if (cost[type] > 0)
+				text += (text.empty() ? "" : ", ") + std::to_string(cost[type]) + " " + BuildingCatalog::resourceLabel(type);
+		}
+		return text.empty() ? std::string("nothing") : text;
+	}
+
+	bool areNeighbours(Cell a, Cell b)
+	{
+		return std::abs(a.x - b.x) + std::abs(a.z - b.z) == 1;
+	}
+}
+
+std::vector<Cell> corridorDragCells(Cell start, Cell cursor, bool along_x, int side)
+{
+	// The player-chosen axis; the cursor is projected on it. One row per step along it,
+	// each row = the cell on the drag line and its neighbour on `side`.
+	const int dx = cursor.x - start.x;
+	const int dz = cursor.z - start.z;
+	const int length = std::min(along_x ? std::abs(dx) : std::abs(dz), max_corridor_drag_rows - 1);
+	const int step = (along_x ? dx : dz) < 0 ? -1 : 1;
+	const int lane = side < 0 ? -1 : 1;
+	std::vector<Cell> cells;
+	for (int i = 0; i <= length; ++i)
+	{
+		const Cell first = along_x ? Cell{ start.x + i * step, start.z } : Cell{ start.x, start.z + i * step };
+		const Cell second = along_x ? Cell{ first.x, first.z + lane } : Cell{ first.x + lane, first.z };
+		cells.push_back(first);
+		cells.push_back(second);
+	}
+	return cells;
 }
 
 void ColonySimulation::reset()
@@ -65,6 +103,8 @@ void ColonySimulation::reset()
 	buildings.clear();
 	inventory = Inventory();
 	uses_cargo_capacity = true;
+	infinite_resources = false;
+	infinite_needs = false;
 	next_building_id = 1;
 	work_revision = 0;
 	utilities = UtilitySnapshot();
@@ -261,6 +301,11 @@ void ColonySimulation::tick(float dt)
 	performServices(dt);
 	for (BuildingRecord& building : buildings)
 		updateProduction(building, dt);
+	// P07: construction progress from the Engineers present now (building-ID order). Index
+	// loop: completing a building releases its builders but never adds records.
+	for (std::size_t i = 0; i < buildings.size(); ++i)
+		if (!buildings[i].isComplete())
+			updateConstruction(buildings[i], dt);
 	simulation_time += dt;
 }
 
@@ -466,6 +511,24 @@ const BuildingRecord* ColonySimulation::buildingAt(Cell cell) const
 		if (containsCell(building.footprint_cells, cell))
 			return &building;
 	return nullptr;
+}
+
+const BuildingRecord* ColonySimulation::mineOnDeposit(std::size_t index) const
+{
+	for (const BuildingRecord& building : buildings)
+		if (building.deposit_index && *building.deposit_index == index)
+			return &building;
+	return nullptr;
+}
+
+const char* ColonySimulation::depositLabel(DepositType type)
+{
+	return type == DepositType::Iron ? "Iron Deposit" : "Copper Deposit";
+}
+
+ResourceType ColonySimulation::depositOre(DepositType type)
+{
+	return type == DepositType::Iron ? ResourceType::IronOre : ResourceType::CopperOre;
 }
 
 bool ColonySimulation::isUsableAccess(const BuildingRecord& building, Cell cell) const
@@ -692,6 +755,22 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 		++work_revision;
 		return finish(true, "ok", colonist->name + " is now a " + roleName(command.job));
 	}
+	case CommandKind::SetInfiniteResources:
+		infinite_resources = command.flag;
+		++work_revision;
+		return finish(true, "ok", command.flag ? "DEV: infinite resources on (building is free)" : "DEV: infinite resources off");
+	case CommandKind::SetInfiniteNeeds:
+		infinite_needs = command.flag;
+		if (infinite_needs)
+			for (ColonistRecord& colonist : colonists)
+				if (colonist.state != ColonistState::Dead)
+					colonist.needs = NeedValues();
+		++work_revision;
+		return finish(true, "ok", command.flag ? "DEV: colonists keep food, water and oxygen at 100" : "DEV: needs drain again");
+	case CommandKind::PlaceBuilding:
+		return placeBuilding(command.building_type, command.cell, command.quarter_turns);
+	case CommandKind::PlaceCorridorStrip:
+		return placeCorridorStrip(command.cell, command.cell_to, command.along_x, command.side);
 	}
 	return finish(false, "unknown_command", "unknown command");
 }
@@ -717,6 +796,64 @@ bool ColonySimulation::isWorkplaceFor(const BuildingRecord& building, Job job) c
 {
 	const BuildingDefinition* def = findDefinition(building.type);
 	return def && building.isComplete() && building.enabled && def->has_operation && def->operation_role == job;
+}
+
+bool ColonySimulation::isConstructionSiteFor(const BuildingRecord& building, Job job) const
+{
+	const BuildingDefinition* def = findDefinition(building.type);
+	return def && !building.isComplete() && def->construction_slots > 0 && def->construction_role == job;
+}
+
+bool ColonySimulation::isReservationValid(const ColonistRecord& colonist) const
+{
+	const BuildingRecord* building = findBuilding(colonist.reservation.building);
+	if (!building)
+		return false;
+	const std::vector<ColonistId>& owners = colonist.reservation.construction ? building->builders : building->slots;
+	const int slot = colonist.reservation.slot;
+	if (slot < 0 || slot >= static_cast<int>(owners.size()) || owners[static_cast<std::size_t>(slot)] != colonist.id)
+		return false;
+	return colonist.reservation.construction ? isConstructionSiteFor(*building, colonist.job) : isWorkplaceFor(*building, colonist.job);
+}
+
+std::vector<Cell> ColonySimulation::constructionCells(const BuildingRecord& building) const
+{
+	// Walkable access cells outside the footprint. A dome blueprint is built from an inside
+	// entrance candidate when it has one (plan P07), otherwise from any walkable candidate.
+	const BuildingDefinition* def = findDefinition(building.type);
+	std::vector<Cell> cells;
+	std::vector<Cell> inside;
+	for (Cell cell : building.access_cells)
+	{
+		if (!grid.isWalkable(cell) || containsCell(building.footprint_cells, cell))
+			continue;
+		cells.push_back(cell);
+		if (grid.getZone(cell) == Zone::Inside)
+			inside.push_back(cell);
+	}
+	if (def && def->isDome() && !inside.empty())
+		return inside;
+	return cells;
+}
+
+int ColonySimulation::countReservedBuilders(const BuildingRecord& building) const
+{
+	int count = 0;
+	for (ColonistId owner : building.builders)
+		count += owner != INVALID_COLONIST ? 1 : 0;
+	return count;
+}
+
+int ColonySimulation::countPresentBuilders(const BuildingRecord& building) const
+{
+	// Progress counts only Engineers physically at a construction cell (plan P07).
+	int count = 0;
+	for (const ColonistRecord& colonist : colonists)
+		if (colonist.state == ColonistState::Working && colonist.reservation.construction &&
+			colonist.reservation.building == building.id && colonist.route.finished() &&
+			containsCell(building.access_cells, colonist.last_cell))
+			++count;
+	return count;
 }
 
 std::string ColonySimulation::productionBlocker(const BuildingRecord& building, BuildingStatus* out_status) const
@@ -778,7 +915,8 @@ int ColonySimulation::countPresentWorkers(const BuildingRecord& building) const
 	for (const ColonistRecord& colonist : colonists)
 	{
 		if (colonist.state == ColonistState::Working && colonist.reservation.building == building.id &&
-			colonist.route.finished() && containsCell(building.access_cells, colonist.last_cell))
+			!colonist.reservation.construction && colonist.route.finished() &&
+			containsCell(building.access_cells, colonist.last_cell))
 			++count;
 	}
 	return count;
@@ -786,7 +924,7 @@ int ColonySimulation::countPresentWorkers(const BuildingRecord& building) const
 
 void ColonySimulation::reserveSlot(ColonistRecord& colonist, BuildingRecord& building, int slot, Cell access_cell)
 {
-	building.slots[static_cast<std::size_t>(slot)] = colonist.id;
+	(colonist.reservation.construction ? building.builders : building.slots)[static_cast<std::size_t>(slot)] = colonist.id;
 	colonist.reservation.building = building.id;
 	colonist.reservation.slot = slot;
 	colonist.work_cell = access_cell;
@@ -798,9 +936,12 @@ void ColonySimulation::releaseReservation(ColonistRecord& colonist, const std::s
 	{
 		BuildingRecord* building = findBuildingMutable(colonist.reservation.building);
 		const int slot = colonist.reservation.slot;
-		if (building && slot >= 0 && slot < static_cast<int>(building->slots.size()) &&
-			building->slots[static_cast<std::size_t>(slot)] == colonist.id)
-			building->slots[static_cast<std::size_t>(slot)] = INVALID_COLONIST;
+		if (building)
+		{
+			std::vector<ColonistId>& owners = colonist.reservation.construction ? building->builders : building->slots;
+			if (slot >= 0 && slot < static_cast<int>(owners.size()) && owners[static_cast<std::size_t>(slot)] == colonist.id)
+				owners[static_cast<std::size_t>(slot)] = INVALID_COLONIST;
+		}
 		colonist.reservation = WorkReservation();
 		++work_revision; // a slot became free: idle colonists may now take it
 	}
@@ -848,10 +989,23 @@ bool ColonySimulation::selectJob(ColonistRecord& colonist)
 	// Eligible: compatible role, a free slot, the next cycle can commit (inputs present,
 	// output fits) and a walkable access cell. Targets are listed in building-ID order so
 	// findNearest's tie rule (first listed) breaks equal distances by building ID (C6).
+	// P07: blueprints whose construction role matches are construction jobs in the same
+	// search (one nearest target, ties by building ID).
 	std::vector<Cell> targets;
 	std::vector<BuildingId> owners;
 	for (const BuildingRecord& building : buildings)
 	{
+		if (isConstructionSiteFor(building, colonist.job))
+		{
+			if (countReservedBuilders(building) >= static_cast<int>(building.builders.size()))
+				continue;
+			for (Cell cell : constructionCells(building))
+			{
+				targets.push_back(cell);
+				owners.push_back(building.id);
+			}
+			continue;
+		}
 		if (!isWorkplaceFor(building, colonist.job) || countReservedWorkers(building) >= static_cast<int>(building.slots.size()))
 			continue;
 		if (!productionBlocker(building).empty())
@@ -884,7 +1038,14 @@ bool ColonySimulation::selectJob(ColonistRecord& colonist)
 		if (!building)
 			return false;
 		const BuildingDefinition* def = findDefinition(building->type);
-		if (!def || def->isDome() || suitAllowsOutdoorJob(colonist, found, path_scratch))
+		if (!building->isComplete())
+		{
+			// Construction (team decision, 27 Nov 2026): the check depends on the cell, and
+			// is skipped while the base has no oxygen coverage (the suit drains anyway).
+			if (grid.getZone(found) == Zone::Inside || !utilities.oxygen_covered || suitAllowsOutdoorJob(colonist, found, path_scratch))
+				break;
+		}
+		else if (!def || def->isDome() || suitAllowsOutdoorJob(colonist, found, path_scratch))
 			break;
 		std::vector<Cell> kept_targets;
 		std::vector<BuildingId> kept_owners;
@@ -900,19 +1061,22 @@ bool ColonySimulation::selectJob(ColonistRecord& colonist)
 	}
 	if (!building)
 		return false;
+	const bool construction = !building->isComplete();
+	const std::vector<ColonistId>& slot_owners = construction ? building->builders : building->slots;
 	int slot = 0;
-	while (slot < static_cast<int>(building->slots.size()) && building->slots[static_cast<std::size_t>(slot)] != INVALID_COLONIST)
+	while (slot < static_cast<int>(slot_owners.size()) && slot_owners[static_cast<std::size_t>(slot)] != INVALID_COLONIST)
 		++slot;
 
 	// Reserve BEFORE walking (C6): the slot counts as taken for everyone else from now.
 	colonist.has_idle_target = false;
+	colonist.reservation.construction = construction;
 	reserveSlot(colonist, *building, slot, found);
 	if (!planRoute(colonist, found))
 	{
 		releaseReservation(colonist, "no route to " + describeBuilding(building->id));
 		return false;
 	}
-	colonist.status = "walking to " + describeBuilding(building->id);
+	colonist.status = std::string(construction ? "walking to build " : "walking to ") + describeBuilding(building->id);
 	if (colonist.route.finished())
 		arriveAtWork(colonist); // already standing on the access cell
 	return true;
@@ -925,6 +1089,29 @@ std::string ColonySimulation::idleReason(const ColonistRecord& colonist) const
 	std::string blocked;
 	for (const BuildingRecord& building : buildings)
 	{
+		if (isConstructionSiteFor(building, colonist.job))
+		{
+			// P07 construction sites.
+			any_workplace = true;
+			if (countReservedBuilders(building) >= static_cast<int>(building.builders.size()))
+				continue;
+			any_free_slot = true;
+			const std::vector<Cell> cells = constructionCells(building);
+			if (cells.empty())
+			{
+				if (blocked.empty())
+					blocked = describeBuilding(building.id) + ": no free cell to build from";
+				continue;
+			}
+			Cell cell;
+			if (grid.findNearest(colonist.last_cell, cells, cell, return_scratch))
+			{
+				const std::vector<Cell> path = return_scratch;
+				if (grid.getZone(cell) == Zone::Outside && utilities.oxygen_covered && !suitAllowsOutdoorJob(colonist, cell, path))
+					return "suit oxygen too low to build " + describeBuilding(building.id);
+			}
+			return "no route to build " + describeBuilding(building.id);
+		}
 		if (!isWorkplaceFor(building, colonist.job))
 			continue;
 		any_workplace = true;
@@ -955,7 +1142,8 @@ std::string ColonySimulation::idleReason(const ColonistRecord& colonist) const
 		return "no route to " + describeBuilding(building.id);
 	}
 	if (!any_workplace)
-		return std::string("no workplace for ") + roleName(colonist.job) + "s yet";
+		return colonist.job == Job::Engineer ? std::string("nothing to build (place blueprints in Build mode)")
+			: std::string("no workplace for ") + roleName(colonist.job) + "s yet";
 	if (!any_free_slot)
 		return std::string("every ") + roleName(colonist.job) + " slot is taken";
 	return blocked;
@@ -966,6 +1154,18 @@ void ColonySimulation::arriveAtWork(ColonistRecord& colonist)
 	colonist.route.clear();
 	// Entering the access cell changes state only if the job is still available (C6.1).
 	const BuildingRecord* building = findBuilding(colonist.reservation.building);
+	if (colonist.reservation.construction)
+	{
+		if (!building || !isReservationValid(colonist) || !(colonist.last_cell == colonist.work_cell) ||
+			!containsCell(constructionCells(*building), colonist.work_cell))
+		{
+			releaseReservation(colonist, "the construction site is no longer available");
+			return;
+		}
+		colonist.state = ColonistState::Working;
+		colonist.status = "building " + describeBuilding(building->id);
+		return;
+	}
 	if (!building || !isWorkplaceFor(*building, colonist.job) || !(colonist.last_cell == colonist.work_cell))
 	{
 		releaseReservation(colonist, "the job is no longer available");
@@ -986,13 +1186,16 @@ void ColonySimulation::updateWorker(ColonistRecord& colonist, float dt)
 	const NeedRules& rules = getNeedRules();
 
 	// 1. Validate the current reservation and job (C6.1 precedence after Dead).
-	if (colonist.reservation.active())
+	if (colonist.reservation.active() && colonist.reservation.construction)
+	{
+		// P07: the blueprint must still need this Engineer (completion releases it too).
+		if (!isReservationValid(colonist))
+			releaseReservation(colonist, "the construction site is no longer available");
+	}
+	else if (colonist.reservation.active())
 	{
 		const BuildingRecord* building = findBuilding(colonist.reservation.building);
-		const int slot = colonist.reservation.slot;
-		const bool still_owned = building && slot >= 0 && slot < static_cast<int>(building->slots.size()) &&
-			building->slots[static_cast<std::size_t>(slot)] == colonist.id;
-		if (!still_owned || !isWorkplaceFor(*building, colonist.job))
+		if (!building || !isReservationValid(colonist))
 			releaseReservation(colonist, "the job is no longer available");
 		else
 		{
@@ -1277,6 +1480,12 @@ void ColonySimulation::decayNeeds(ColonistRecord& colonist, float dt)
 	// The temporary P03 scripted walker has no needs.
 	if (colonist.state == ColonistState::Dead || colonist.has_debug_route)
 		return;
+	// Dev tool (F2): needs stay full, so nothing ever becomes urgent.
+	if (infinite_needs)
+	{
+		colonist.needs = NeedValues();
+		return;
+	}
 	for (NeedType need : need_order)
 	{
 		float& value = needRef(colonist.needs, need);
@@ -1711,7 +1920,8 @@ void ColonySimulation::updateIdleTarget(ColonistRecord& colonist, const std::str
 
 // ---------------------------------------------------------------------------- buildings (P05)
 
-PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell origin, int quarter_turns) const
+PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell origin, int quarter_turns,
+	const std::vector<Cell>* pending_corridors) const
 {
 	PlacementResult result;
 	auto fail = [&result](const std::string& code, const std::string& reason) {
@@ -1759,12 +1969,21 @@ PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell orig
 	if (access_off_map)
 		return fail("access_blocked", "an access cell is outside the map");
 
-	// Deposits: only a mine may cover one, and it must cover exactly one free deposit of
-	// its own resource; that deposit cell becomes part of its footprint (C5).
+	// Deposits (4 x 4): only a mine may cover one, and it must cover the whole of exactly
+	// one free deposit of its own resource; those cells become part of its footprint (C5).
 	std::vector<std::size_t> covered;
+	bool partial = false;
 	for (std::size_t i = 0; i < scenario.deposits.size(); ++i)
-		if (containsCell(result.footprint_cells, scenario.deposits[i].cell))
+	{
+		int inside = 0;
+		const std::vector<Cell> cells = scenario.deposits[i].cells();
+		for (Cell cell : cells)
+			inside += containsCell(result.footprint_cells, cell) ? 1 : 0;
+		if (inside > 0)
 			covered.push_back(i);
+		if (inside > 0 && inside < static_cast<int>(cells.size()))
+			partial = true;
+	}
 	if (def->required_deposit)
 	{
 		std::size_t matching = 0;
@@ -1777,6 +1996,8 @@ PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell orig
 		}
 		if (matching != 1)
 			return fail("needs_deposit", def->label + " must cover exactly one deposit of its resource");
+		if (partial)
+			return fail("needs_deposit", def->label + " must cover the whole 4 x 4 deposit");
 		for (const BuildingRecord& other : buildings)
 			if (other.deposit_index == result.deposit_index)
 				return fail("deposit_taken", "that deposit already has " + describeBuilding(other.id));
@@ -1788,21 +2009,24 @@ PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell orig
 	{
 		if (const BuildingRecord* other = buildingAt(cell))
 			return fail("occupied", "the footprint overlaps " + describeBuilding(other->id) + " at " + cellText(cell));
+		if (pending_corridors && containsCell(*pending_corridors, cell))
+			return fail("occupied", "the footprint overlaps a planned corridor at " + cellText(cell));
 		for (const InitialColonistDefinition& spawn : scenario.initial_colonists)
 			if (spawn.cell == cell && !walkable_footprint) // colonists may start in a corridor
 				return fail("spawn_cell", "the footprint covers a colonist spawn cell " + cellText(cell));
-		const bool own_deposit = result.deposit_index && scenario.deposits[*result.deposit_index].cell == cell;
+		const bool own_deposit = result.deposit_index && scenario.deposits[*result.deposit_index].contains(cell);
 		if (grid.isBlocked(cell) && !own_deposit)
 			return fail("occupied", "the footprint overlaps a blocked cell at " + cellText(cell));
 	}
 	// Access cells of other buildings stay free, except that a corridor may run over a
-	// dome's entrance candidates (that is how a dome gets its entrance) and over another
-	// corridor's neighbours. A completed corridor needs no access cell any more.
+	// dome's entrance candidates (that is how a dome gets its entrance). A corridor never
+	// reserves its neighbours: a blueprint is built from any free neighbour (P07; the
+	// popup says when none is left) and a completed one needs none.
 	for (const BuildingRecord& other : buildings)
 	{
 		const BuildingDefinition* other_def = findDefinition(other.type);
 		const bool other_corridor = other_def && other_def->placement == PlacementKind::Corridor;
-		if (other_corridor && other.isComplete())
+		if (other_corridor)
 			continue;
 		const bool corridor_allowed = def->placement == PlacementKind::Corridor && other_def && (other_def->isDome() || other_corridor);
 		for (Cell access : other.access_cells)
@@ -1829,7 +2053,7 @@ PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell orig
 		bool joined = false;
 		const Cell cell = result.footprint_cells.front();
 		for (const Cell neighbour : { Cell{ cell.x + 1, cell.z }, Cell{ cell.x - 1, cell.z }, Cell{ cell.x, cell.z + 1 }, Cell{ cell.x, cell.z - 1 } })
-			joined = joined || isPassageCell(neighbour);
+			joined = joined || isPassageCell(neighbour) || (pending_corridors && containsCell(*pending_corridors, neighbour));
 		for (const BuildingRecord& other : buildings)
 		{
 			const BuildingDefinition* other_def = findDefinition(other.type);
@@ -1884,13 +2108,282 @@ PlacementResult ColonySimulation::validatePlacement(BuildingType type, Cell orig
 	return result;
 }
 
-BuildingId ColonySimulation::addCompleteBuilding(BuildingType type, const PlacementResult& placement, int quarter_turns, Cell origin)
+PlacementResult ColonySimulation::validateConstruction(BuildingType type, Cell origin, int quarter_turns) const
+{
+	PlacementResult result = validatePlacement(type, origin, quarter_turns);
+	if (!result.valid)
+		return result;
+	const BuildingDefinition* def = findDefinition(type);
+	result.cost = def->cost;
+	// Plan C5 `enclosed`: the new cells must not cut the outside into separate regions that
+	// hold exterior targets. Corridors and airlocks close only the cells that become inside
+	// (the airlock apron stays outside); everything else closes its footprint.
+	const std::vector<Cell>& closed = def->hasWalkableFootprint() ? result.inside_cells : result.footprint_cells;
+	std::vector<Cell> extra_targets;
+	if (def->zone == BuildingZone::Exterior)
+		extra_targets = result.access_cells;
+	for (const DoorPortal& crossing : result.crossings)
+		extra_targets.push_back(crossing.outside);
+	const std::string problem = enclosureProblem(closed, extra_targets);
+	if (!problem.empty())
+	{
+		result.valid = false;
+		result.code = "enclosed";
+		result.reason = problem;
+		return result;
+	}
+	// Paid once at placement (plan P07); the check uses the inventory after earlier orders.
+	if (!infinite_resources && !inventory.has(def->cost))
+	{
+		result.valid = false;
+		result.code = "cannot_afford";
+		result.reason = def->label + " costs " + costText(def->cost) + ": not enough in the inventory";
+		return result;
+	}
+	result.reason = infinite_resources ? "valid placement (free: infinite resources)" : "valid placement, costs " + costText(def->cost);
+	if (infinite_resources)
+		result.cost = ResourceAmounts();
+	return result;
+}
+
+std::string ColonySimulation::enclosureProblem(const std::vector<Cell>& closed, const std::vector<Cell>& extra_targets) const
+{
+	const int width = grid.getWidth();
+	const int height = grid.getHeight();
+	if (width <= 0 || height <= 0)
+		return "";
+	auto index = [width](Cell cell) { return static_cast<std::size_t>(cell.z * width + cell.x); };
+	// Open outside cells: walkable, not a corridor/chamber cell (planned or complete), not
+	// a dome footprint, not closed by this order. Free deposits are open: they are targets.
+	std::vector<std::uint8_t> open(static_cast<std::size_t>(width * height), 0);
+	for (int z = 0; z < height; ++z)
+		for (int x = 0; x < width; ++x)
+			open[index(Cell{ x, z })] = grid.isWalkable(Cell{ x, z }) ? 1 : 0;
+	std::vector<std::uint8_t> deposit_taken(scenario.deposits.size(), 0);
+	for (const BuildingRecord& building : buildings)
+	{
+		const BuildingDefinition* def = findDefinition(building.type);
+		for (Cell cell : building.inside_cells)
+			if (grid.inBounds(cell))
+				open[index(cell)] = 0;
+		if (def && def->isDome())
+			for (Cell cell : building.footprint_cells)
+				open[index(cell)] = 0;
+		if (building.deposit_index && *building.deposit_index < deposit_taken.size())
+			deposit_taken[*building.deposit_index] = 1;
+	}
+
+	std::vector<Cell> targets;
+	std::vector<std::string> names;
+	for (std::size_t i = 0; i < scenario.deposits.size(); ++i)
+	{
+		const Cell cell = scenario.deposits[i].cell;
+		if (deposit_taken[i] || containsCell(closed, cell) || !grid.inBounds(cell))
+			continue;
+		for (Cell part : scenario.deposits[i].cells())
+			if (grid.inBounds(part) && !containsCell(closed, part))
+				open[index(part)] = 1;
+		targets.push_back(cell);
+		names.push_back(std::string("the ") + (scenario.deposits[i].type == DepositType::Iron ? "iron" : "copper") + " deposit");
+	}
+	for (Cell cell : closed)
+		if (grid.inBounds(cell))
+			open[index(cell)] = 0;
+	for (const BuildingRecord& building : buildings)
+	{
+		const BuildingDefinition* def = findDefinition(building.type);
+		if (def && def->zone == BuildingZone::Exterior)
+			for (Cell cell : building.access_cells)
+			{
+				targets.push_back(cell);
+				names.push_back("the access of " + describeBuilding(building.id));
+			}
+		for (const DoorPortal& crossing : building.crossings)
+		{
+			targets.push_back(crossing.outside);
+			names.push_back("the outer side of " + describeBuilding(building.id));
+		}
+	}
+	for (const ColonistRecord& colonist : colonists)
+		if (colonist.state != ColonistState::Dead && grid.getZone(colonist.last_cell) == Zone::Outside)
+		{
+			targets.push_back(colonist.last_cell);
+			names.push_back(colonist.name);
+		}
+	for (Cell cell : extra_targets)
+	{
+		targets.push_back(cell);
+		names.push_back("the access of the new building");
+	}
+
+	// Flood the outside from the first open target; every open target must be reached.
+	std::vector<std::uint8_t> reached(open.size(), 0);
+	std::vector<Cell> frontier;
+	for (Cell cell : targets)
+		if (grid.inBounds(cell) && open[index(cell)])
+		{
+			reached[index(cell)] = 1;
+			frontier.push_back(cell);
+			break;
+		}
+	while (!frontier.empty())
+	{
+		const Cell cell = frontier.back();
+		frontier.pop_back();
+		for (const Cell next : { Cell{ cell.x + 1, cell.z }, Cell{ cell.x - 1, cell.z }, Cell{ cell.x, cell.z + 1 }, Cell{ cell.x, cell.z - 1 } })
+		{
+			if (!grid.inBounds(next) || !open[index(next)] || reached[index(next)])
+				continue;
+			reached[index(next)] = 1;
+			frontier.push_back(next);
+		}
+	}
+	for (std::size_t i = 0; i < targets.size(); ++i)
+		if (grid.inBounds(targets[i]) && open[index(targets[i])] && !reached[index(targets[i])])
+			return "it would enclose part of the outside: " + names[i] + " would be cut off";
+	return "";
+}
+
+CorridorStripPreview ColonySimulation::previewCorridorStrip(Cell start, Cell cursor, bool along_x, int side) const
+{
+	CorridorStripPreview preview;
+	preview.cells = corridorDragCells(start, cursor, along_x, side);
+	const BuildingDefinition* def = findDefinition(BuildingType::Corridor);
+	if (!def)
+	{
+		preview.code = "unknown_type";
+		preview.reason = "no corridor definition";
+		return preview;
+	}
+	// Each cell as if the other valid cells of the strip were already planned, so the strip
+	// grows outwards from the network. Passes repeat until nothing changes: the first lane
+	// of a row may join the network only through the second lane of the same row.
+	preview.results.assign(preview.cells.size(), PlacementResult());
+	std::vector<std::uint8_t> accepted(preview.cells.size(), 0);
+	for (bool changed = true; changed;)
+	{
+		changed = false;
+		for (std::size_t i = 0; i < preview.cells.size(); ++i)
+		{
+			if (accepted[i])
+				continue;
+			const Cell cell = preview.cells[i];
+			PlacementResult result = validatePlacement(BuildingType::Corridor, cell, 0, &preview.valid_cells);
+			if (result.valid)
+			{
+				std::vector<Cell> closed = preview.valid_cells;
+				closed.push_back(cell);
+				const std::string problem = enclosureProblem(closed, {});
+				if (!problem.empty())
+				{
+					result.valid = false;
+					result.code = "enclosed";
+					result.reason = problem;
+				}
+			}
+			if (result.valid)
+			{
+				result.cost = def->cost;
+				accepted[i] = 1;
+				preview.valid_cells.push_back(cell);
+				for (std::size_t r = 0; r < resource_type_count; ++r)
+					preview.cost.values[r] += def->cost.values[r];
+				changed = true;
+			}
+			preview.results[i] = result;
+		}
+	}
+	// Blueprints are created in drag order (row by row from the start).
+	std::vector<Cell> ordered;
+	for (std::size_t i = 0; i < preview.cells.size(); ++i)
+		if (accepted[i])
+			ordered.push_back(preview.cells[i]);
+	preview.valid_cells.swap(ordered);
+	if (infinite_resources)
+		preview.cost = ResourceAmounts();   // dev tool (F1): the strip is free
+	preview.affordable = inventory.has(preview.cost);
+	const std::size_t skipped = preview.cells.size() - preview.valid_cells.size();
+	if (preview.valid_cells.empty())
+	{
+		preview.code = preview.results.empty() ? "empty" : preview.results.front().code;
+		preview.reason = "no valid corridor cell: " + (preview.results.empty() ? std::string("empty strip") : preview.results.front().reason);
+		return preview;
+	}
+	if (!preview.affordable)
+	{
+		preview.code = "cannot_afford";
+		preview.reason = std::to_string(preview.valid_cells.size()) + " corridor cells cost " + costText(preview.cost) +
+			": not enough in the inventory";
+		return preview;
+	}
+	preview.valid = true;
+	preview.code = "ok";
+	preview.reason = std::to_string(preview.valid_cells.size()) + " corridor cells, cost " + costText(preview.cost) +
+		(skipped > 0 ? " (" + std::to_string(skipped) + " invalid cells skipped)" : std::string());
+	return preview;
+}
+
+CommandResult ColonySimulation::placeBuilding(BuildingType type, Cell origin, int quarter_turns)
+{
+	CommandResult result;
+	result.cell = origin;
+	const PlacementResult placement = validateConstruction(type, origin, quarter_turns);
+	if (!placement.valid)
+	{
+		result.code = placement.code;
+		result.detail = "cannot build here: " + placement.reason;
+		return result;
+	}
+	// Cost, occupancy and blueprint commit together (plan P07): validated just above.
+	if (inventory.apply(placement.cost, ResourceAmounts()) != Inventory::Refusal::None)
+	{
+		result.code = "cannot_afford";
+		result.detail = "cannot build here: not enough in the inventory";
+		return result;
+	}
+	const BuildingId id = addBlueprint(type, placement, quarter_turns, origin);
+	result.accepted = true;
+	result.code = "ok";
+	result.buildings.push_back(id);
+	result.detail = describeBuilding(id) + " placed (paid " + costText(placement.cost) + "): waiting for an Engineer";
+	return result;
+}
+
+CommandResult ColonySimulation::placeCorridorStrip(Cell start, Cell cursor, bool along_x, int side)
+{
+	CommandResult result;
+	result.cell = start;
+	const CorridorStripPreview preview = previewCorridorStrip(start, cursor, along_x, side);
+	if (!preview.valid)
+	{
+		result.code = preview.code;
+		result.detail = "cannot build the corridor: " + preview.reason;
+		return result;
+	}
+	// The whole strip is paid at once or rejected (plan P07 item 11).
+	if (inventory.apply(preview.cost, ResourceAmounts()) != Inventory::Refusal::None)
+	{
+		result.code = "cannot_afford";
+		result.detail = "cannot build the corridor: not enough in the inventory";
+		return result;
+	}
+	for (std::size_t i = 0; i < preview.cells.size(); ++i)
+		if (preview.results[i].valid)
+			result.buildings.push_back(addBlueprint(BuildingType::Corridor, preview.results[i], 0, preview.cells[i]));
+	result.accepted = true;
+	result.code = "ok";
+	result.detail = std::to_string(result.buildings.size()) + " corridor blueprints placed (paid " + costText(preview.cost) + ")";
+	return result;
+}
+
+BuildingId ColonySimulation::addBlueprint(BuildingType type, const PlacementResult& placement, int quarter_turns, Cell origin)
 {
 	const BuildingDefinition* def = findDefinition(type);
 	BuildingRecord building;
 	building.id = next_building_id++;
 	building.type = type;
-	building.construction = ConstructionState::Complete;
+	building.construction = ConstructionState::Blueprint;
+	building.construction_progress = 0.0f;
 	building.origin = origin;
 	building.quarter_turns = footprint::normalizeQuarterTurns(quarter_turns);
 	building.width = placement.width;
@@ -1901,10 +2394,31 @@ BuildingId ColonySimulation::addCompleteBuilding(BuildingType type, const Placem
 	building.crossings = placement.crossings;
 	building.deposit_index = placement.deposit_index;
 	building.slots.assign(def && def->has_operation ? static_cast<std::size_t>(def->operation_slots) : 0u, INVALID_COLONIST);
+	building.builders.assign(def ? static_cast<std::size_t>(std::max(def->construction_slots, 0)) : 0u, INVALID_COLONIST);
+	building.status = BuildingStatus::Idle;
+	building.status_text = "blueprint: waiting for an Engineer";
 
-	// Completion effects (C5): domes and exterior buildings block their footprint;
-	// corridors and airlocks turn their inside cells inside, and an airlock registers its
-	// crossings as one open door. Each change bumps the grid revision, so routes replan.
+	// Occupancy commits with the blueprint: domes and exterior buildings block their
+	// footprint at once (a dome blueprint stays blocked until it completes, plan C5);
+	// corridors and airlocks stay walkable and change nothing until they complete.
+	if (!def || !def->hasWalkableFootprint())
+		for (Cell cell : building.footprint_cells)
+			grid.setBlocked(cell, true);
+	buildings.push_back(building);
+	++work_revision;
+	return building.id;
+}
+
+void ColonySimulation::completeBuilding(BuildingRecord& building)
+{
+	const BuildingDefinition* def = findDefinition(building.type);
+	building.construction = ConstructionState::Complete;
+	if (def)
+		building.construction_progress = def->construction_seconds;
+
+	// Completion effects (C5): exterior buildings keep their footprint blocked; corridors
+	// and airlocks turn their inside cells inside, and an airlock registers its crossings as
+	// one open door. Each change bumps the grid revision, so routes replan.
 	if (def && def->isDome())
 	{
 		// Walkable domes (team decision, P06): a completed dome is an inside room that
@@ -1913,12 +2427,13 @@ BuildingId ColonySimulation::addCompleteBuilding(BuildingType type, const Placem
 		// through it is hidden; the inside is still not simulated as space.
 		for (Cell cell : building.footprint_cells)
 		{
+			grid.setBlocked(cell, false);
 			grid.setZone(cell, Zone::Inside);
 			grid.setRoom(cell, building.id);
 		}
 		for (Cell access : building.access_cells)
 			for (Cell cell : building.footprint_cells)
-				if (std::abs(cell.x - access.x) + std::abs(cell.z - access.z) == 1)
+				if (areNeighbours(cell, access))
 					grid.addRoomOpening(access, cell);
 	}
 	else if (!def || !def->hasWalkableFootprint())
@@ -1926,13 +2441,58 @@ BuildingId ColonySimulation::addCompleteBuilding(BuildingType type, const Placem
 			grid.setBlocked(cell, true);
 	for (Cell cell : building.inside_cells)
 		grid.setZone(cell, Zone::Inside);
-	if (!building.crossings.empty())
+	if (!building.crossings.empty() && !building.door_index)
 		building.door_index = grid.addDoor(building.crossings, true);
 
-	buildings.push_back(building);
+	// The construction slots are no longer needed: their Engineers look for the next job.
+	const std::string finished = "finished building " + describeBuilding(building.id);
+	for (ColonistRecord& colonist : colonists)
+		if (colonist.reservation.active() && colonist.reservation.construction && colonist.reservation.building == building.id)
+			releaseReservation(colonist, finished);
+	std::fill(building.builders.begin(), building.builders.end(), INVALID_COLONIST);
+	building.status = BuildingStatus::Idle;
+	building.status_text = "complete";
 	++work_revision;
 	recomputeCapacity();
-	return building.id;
+}
+
+BuildingId ColonySimulation::addCompleteBuilding(BuildingType type, const PlacementResult& placement, int quarter_turns, Cell origin)
+{
+	// Initial buildings (scenario data): placed for free and completed at once.
+	const BuildingId id = addBlueprint(type, placement, quarter_turns, origin);
+	completeBuilding(*findBuildingMutable(id));
+	return id;
+}
+
+void ColonySimulation::updateConstruction(BuildingRecord& building, float dt)
+{
+	// Progress accumulates only while the reserved Engineer is present (plan P07) and is kept
+	// when it leaves; blueprints need no power or water (plan C7).
+	const BuildingDefinition* def = findDefinition(building.type);
+	if (!def)
+		return;
+	const int present = countPresentBuilders(building);
+	building.construction_progress += dt * static_cast<float>(present);
+	if (present > 0 && building.construction_progress + production_epsilon >= def->construction_seconds)
+	{
+		completeBuilding(building);
+		return;
+	}
+	building.status = BuildingStatus::Idle;
+	char progress[48];
+	std::snprintf(progress, sizeof(progress), " (%.0f/%.0f s)", building.construction_progress, def->construction_seconds);
+	std::string builder;
+	for (ColonistId id : building.builders)
+		if (const ColonistRecord* owner = findColonist(id))
+			builder = owner->name;
+	if (present > 0)
+		building.status_text = "being built by " + builder + progress;
+	else if (!builder.empty())
+		building.status_text = "blueprint: " + builder + " is on the way" + progress;
+	else if (constructionCells(building).empty())
+		building.status_text = "blueprint: no free cell to build from" + std::string(progress);
+	else
+		building.status_text = "blueprint: waiting for an Engineer" + std::string(progress);
 }
 
 void ColonySimulation::recomputeCapacity()
@@ -1956,11 +2516,7 @@ void ColonySimulation::updateProduction(BuildingRecord& building, float dt)
 	if (!def)
 		return;
 	if (!building.isComplete())
-	{
-		building.status = BuildingStatus::Idle;
-		building.status_text = "blueprint";
-		return;
-	}
+		return; // P07: updateConstruction owns the blueprint status
 	if (!building.enabled)
 	{
 		building.status = BuildingStatus::Disabled;

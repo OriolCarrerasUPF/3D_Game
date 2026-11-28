@@ -110,7 +110,7 @@ class BuildingCatalog
 {
 public:
 	static constexpr int supported_schema_version = 1;
-	static constexpr int max_footprint_size = 8;
+	static constexpr int max_footprint_size = 10;   // the Haven Beacon (the goal) is 10 x 10
 
 	BuildingCatalogLoadResult load(const std::filesystem::path& path);
 	// Parses an already loaded document; `path` only labels errors (used by tests).

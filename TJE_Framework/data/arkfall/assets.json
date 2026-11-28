@@ -24,300 +24,165 @@
     },
     {
       "id": "astronaut",
-      "modelPath": "models/astronautA.obj",
-      "materialPath": "models/astronautA.mtl",
+      "modelPath": "models/colonist.obj",
+      "materialPath": "models/colonist.mtl",
       "materialId": "crew",
-      "scale": [ 2.269, 2.269, 2.269 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.2415919, 0.0, -0.2 ],
-        "max": [ 0.2415919, 0.7931839, 0.13 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "exit_gate",
-      "modelPath": "models/gate_simple.obj",
-      "materialPath": "models/gate_simple.mtl",
-      "materialId": "architecture",
       "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.25 ],
-        "max": [ 0.5, 1.08, 0.25 ]
+        "min": [ -0.548, 0.0, -0.45 ],
+        "max": [ 0.548, 1.8, 0.295 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
-      "id": "oxygen_machine",
-      "modelPath": "models/machine_barrel.obj",
-      "materialPath": "models/machine_barrel.mtl",
-      "materialId": "machinery",
-      "scale": [ 2.6, 2.6, 2.6 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.4232051, 0.0, -0.257735 ],
-        "max": [ 0.2232051, 0.6, 0.257735 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "interior_floor",
-      "modelPath": "models/platform_large.obj",
-      "materialPath": "models/platform_large.mtl",
-      "materialId": "interior",
+      "id": "astronaut_engineer",
+      "modelPath": "models/colonist_engineer.obj",
+      "materialPath": "models/colonist_engineer.mtl",
+      "materialId": "crew",
       "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -1.0, 0.0, -1.0 ],
-        "max": [ 1.0, 0.1, 1.0 ]
+        "min": [ -0.548, 0.0, -0.45 ],
+        "max": [ 0.548, 1.8, 0.295 ]
       },
-      "walkableSurface": true,
+      "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
-      "id": "storage_barrels",
-      "modelPath": "models/barrels.obj",
-      "materialPath": "models/barrels.mtl",
-      "materialId": "storage",
-      "scale": [ 3.1, 3.1, 3.1 ],
+      "id": "astronaut_miner",
+      "modelPath": "models/colonist_miner.obj",
+      "materialPath": "models/colonist_miner.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.2750001, 0.0, -0.2482051 ],
-        "max": [ 0.275, 0.35, 0.2482051 ]
+        "min": [ -0.548, 0.0, -0.45 ],
+        "max": [ 0.548, 1.8, 0.295 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer",
+      "modelPath": "models/colonist_farmer.obj",
+      "materialPath": "models/colonist_farmer.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.548, 0.0, -0.45 ],
+        "max": [ 0.548, 1.8, 0.295 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "iron_deposit",
-      "modelPath": "models/rock.obj",
-      "materialPath": "models/rock.mtl",
+      "modelPath": "models/deposit_iron.obj",
+      "materialPath": "models/deposit_iron.mtl",
       "materialId": "resource",
-      "scale": [ 1.9, 1.9, 1.9 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.3716288, 0.0, -0.4715883 ],
-        "max": [ 0.4298539, 0.3, 0.3793523 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "base_boundary",
-      "modelPath": "models/corridor_wall.obj",
-      "materialPath": "models/corridor_wall.mtl",
-      "materialId": "architecture",
       "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.5 ],
-        "max": [ -0.4, 0.8, 0.5 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_exit_door",
-      "modelPath": "models/gate_complex.obj",
-      "materialPath": "models/gate_complex.mtl",
-      "materialId": "architecture",
-      "scale": [ 1.0, 1.0, 1.0 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.25 ],
-        "max": [ 0.5, 1.013013, 0.25 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_storage",
-      "modelPath": "models/barrels_rail.obj",
-      "materialPath": "models/barrels_rail.mtl",
-      "materialId": "storage",
-      "scale": [ 3.1, 3.1, 3.1 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.2750001, 0.0, -0.2482051 ],
-        "max": [ 0.275, 0.35, 0.2482051 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_oxygenator",
-      "modelPath": "models/machine_barrel.obj",
-      "materialPath": "models/machine_barrel.mtl",
-      "materialId": "machinery",
-      "scale": [ 2.6, 2.6, 2.6 ],
-      "pivotOffset": [ 0.26, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.4232051, 0.0, -0.257735 ],
-        "max": [ 0.2232051, 0.6, 0.257735 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_greenhouse",
-      "modelPath": "models/greenhouse_dome.obj",
-      "materialPath": "models/greenhouse_dome.mtl",
-      "materialId": "architecture",
-      "scale": [ 0.9, 0.9, 0.9 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -1.635622, 0.0, -1.41649 ],
-        "max": [ 1.635622, 1.4, 1.41649 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_iron_processor",
-      "modelPath": "models/machine_generatorLarge.obj",
-      "materialPath": "models/machine_generatorLarge.mtl",
-      "materialId": "machinery",
-      "scale": [ 1.5, 1.5, 1.5 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.6500001 ],
-        "max": [ 0.5, 0.6830127, 0.65 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_copper_processor",
-      "modelPath": "models/machine_wirelessCable.obj",
-      "materialPath": "models/machine_wirelessCable.mtl",
-      "materialId": "machinery",
-      "scale": [ 2.4, 2.4, 2.4 ],
-      "pivotOffset": [ -0.18, 0.0, -0.12 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.3, 0.0, -0.25 ],
-        "max": [ 0.45, 0.8, 0.35 ]
-      },
-      "walkableSurface": false,
-      "loadFailureIsFatal": true
-    },
-    {
-      "id": "building_aurite_processor",
-      "modelPath": "models/machine_barrelLarge.obj",
-      "materialPath": "models/machine_barrelLarge.mtl",
-      "materialId": "machinery",
-      "scale": [ 2.25, 2.25, 2.25 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.3771639, 0.0, -0.3771639 ],
-        "max": [ 0.3771639, 0.6, 0.3771639 ]
+        "min": [ -1.806571, 0.0, -1.780023 ],
+        "max": [ 1.883514, 1.606622, 1.869797 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_iron_mine",
-      "modelPath": "models/iron_mine_rig.obj",
-      "materialPath": "models/iron_mine_rig.mtl",
-      "materialId": "machinery",
-      "scale": [ 1.9, 1.9, 1.9 ],
+      "modelPath": "models/exterior_iron_mine.obj",
+      "materialPath": "models/exterior_iron_mine.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.5 ],
-        "max": [ 0.5, 1.0, 0.5 ]
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.55, 2.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_copper_mine",
-      "modelPath": "models/structure_detailed.obj",
-      "materialPath": "models/structure_detailed.mtl",
-      "materialId": "machinery",
-      "scale": [ 1.9, 1.9, 1.9 ],
+      "modelPath": "models/exterior_copper_mine.obj",
+      "materialPath": "models/exterior_copper_mine.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.5 ],
-        "max": [ 0.5, 1.0, 0.5 ]
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 3.34, 2.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_water_extractor",
-      "modelPath": "models/water_extractor.obj",
-      "materialPath": "models/water_extractor.mtl",
-      "materialId": "machinery",
-      "scale": [ 2.4, 2.4, 2.4 ],
-      "pivotOffset": [ -0.12, 0.0, -0.15 ],
+      "modelPath": "models/exterior_water_extractor.obj",
+      "materialPath": "models/exterior_water_extractor.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.3, 0.0, -0.2 ],
-        "max": [ 0.4, 0.4, 0.325 ]
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 3.06, 2.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_solar_panel",
-      "modelPath": "models/solar_panel.obj",
-      "materialPath": "models/solar_panel.mtl",
-      "materialId": "machinery",
-      "scale": [ 1.8, 1.8, 1.8 ],
+      "modelPath": "models/exterior_solar_panel.obj",
+      "materialPath": "models/exterior_solar_panel.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.5 ],
-        "max": [ 0.5, 0.5, 0.5 ]
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 2.087951, 2.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_landing_pad",
-      "modelPath": "models/platform_large.obj",
-      "materialPath": "models/platform_large.mtl",
+      "modelPath": "models/exterior_landing_pad.obj",
+      "materialPath": "models/exterior_landing_pad.mtl",
       "materialId": "architecture",
-      "scale": [ 2.0, 2.0, 2.0 ],
+      "scale": [ 1.0, 1.0, 1.0 ],
       "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -1.0, 0.0, -1.0 ],
-        "max": [ 1.0, 0.1, 1.0 ]
+        "min": [ -3.0, 0.0, -3.0 ],
+        "max": [ 3.0, 1.78, 3.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
     },
     {
       "id": "building_haven_beacon",
-      "modelPath": "models/satelliteDish_large.obj",
-      "materialPath": "models/satelliteDish_large.mtl",
+      "modelPath": "models/exterior_haven_beacon.obj",
+      "materialPath": "models/exterior_haven_beacon.mtl",
       "materialId": "architecture",
-      "scale": [ 4.5, 4.5, 4.5 ],
-      "pivotOffset": [ 0.0, 0.0, -0.4465 ],
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
       "forwardAxis": "+Z",
       "pickingBounds": {
-        "min": [ -0.42435, 0.0, -0.2692112 ],
-        "max": [ 0.42435, 0.8141852, 0.4676667 ]
+        "min": [ -5.0, 0.0, -5.0 ],
+        "max": [ 5.0, 16.719999, 5.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
@@ -393,6 +258,111 @@
       "pickingBounds": {
         "min": [ -1.06, 0.0, -1.06 ],
         "max": [ 1.06, 3.12, 1.06 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "copper_deposit",
+      "modelPath": "models/deposit_copper.obj",
+      "materialPath": "models/deposit_copper.mtl",
+      "materialId": "resource_copper",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -1.630091, 0.0, -1.825195 ],
+        "max": [ 1.899467, 2.0, 1.5387 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_storage",
+      "modelPath": "models/dome_storage.obj",
+      "materialPath": "models/dome_storage.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.27, 2.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_oxygenator",
+      "modelPath": "models/dome_oxygenator.obj",
+      "materialPath": "models/dome_oxygenator.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.35, 2.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_greenhouse",
+      "modelPath": "models/dome_greenhouse.obj",
+      "materialPath": "models/dome_greenhouse.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.52, 2.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_iron_processor",
+      "modelPath": "models/dome_iron_processor.obj",
+      "materialPath": "models/dome_iron_processor.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.69, 2.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_copper_processor",
+      "modelPath": "models/dome_copper_processor.obj",
+      "materialPath": "models/dome_copper_processor.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 4.69, 2.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "dome_aurite_processor",
+      "modelPath": "models/dome_aurite_processor.obj",
+      "materialPath": "models/dome_aurite_processor.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -2.0, 0.0, -2.0 ],
+        "max": [ 2.0, 5.16, 2.0 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
