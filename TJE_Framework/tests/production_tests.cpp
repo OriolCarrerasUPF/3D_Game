@@ -28,13 +28,16 @@ namespace
 		return document;
 	}
 
-	// Shipped colonists.json + buildings.json, optionally with edited building data.
+	// Shipped colonists.json + buildings.json, optionally with edited building data. These
+	// P05 cases test inventory and production mechanics with the nearest-job choice, so the
+	// demand-based work plan (29 Nov 2026, work_planning_tests.cpp) is switched off.
 	GameDefinitions makeDefinitions(const Json* buildings_override = nullptr)
 	{
 		GameDefinitions definitions;
 		const ColonistCatalogLoadResult colonists = definitions.colonists.load("data/arkfall/colonists.json");
 		if (!colonists)
 			test::fail(__FILE__, __LINE__, colonists.error->describe());
+		definitions.colonists.setWorkRules(WorkRules());
 		const BuildingCatalogLoadResult buildings = buildings_override
 			? definitions.buildings.parse(*buildings_override, "buildings.json")
 			: definitions.buildings.load("data/arkfall/buildings.json");
@@ -385,10 +388,13 @@ TEST_CASE("production: full Storage stops the mine and never deletes items")
 	CHECK(mine->status == BuildingStatus::StorageFull);
 	CHECK_EQ(simulation.countReservedWorkers(*mine), 0);
 	CHECK(mine->production_progress <= 5.0f + 1e-4f); // at most one ready cycle retained
+	// The Miners released by the mine are idle ("Storage full") or, since the processor has
+	// 5 slots, converting ore there.
 	for (ColonistId id : { 1u, 2u, 3u, 4u, 5u })
 	{
-		CHECK(simulation.findColonist(id)->state == ColonistState::Idle);
-		CHECK(simulation.findColonist(id)->status.find("Storage full") != std::string::npos);
+		const ColonistRecord* miner = simulation.findColonist(id);
+		const bool at_processor = miner->reservation.active() && miner->reservation.building == processor->id;
+		CHECK(at_processor || (miner->state == ColonistState::Idle && miner->status.find("Storage full") != std::string::npos));
 	}
 	checkReservations(simulation);
 }
@@ -444,8 +450,14 @@ TEST_CASE("production: placement rules for footprints, deposits, access and the 
 	CHECK_EQ(code(BuildingType::SolarPanel, 17, 29), std::string("spawn_cell"));
 	CHECK_EQ(code(BuildingType::LandingPad, 61, 61), std::string("out_of_bounds"));
 	CHECK_EQ(code(BuildingType::SolarPanel, 27, 36), std::string("blocks_access")); // Storage candidates (27,36),(28,36)
-	CHECK_EQ(code(BuildingType::Corridor, 35, 30), std::string("ok"));             // grows from the corridor end
-	CHECK_EQ(code(BuildingType::Corridor, 30, 33), std::string("ok"));             // over a dome's entrance candidate
+	CHECK_EQ(code(BuildingType::Corridor, 35, 30), std::string("narrow_joint"));   // one lane alone: staggered
+	const std::vector<Cell> second_lane{ Cell{ 35, 31 } };
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Corridor, Cell{ 35, 30 }, 0, nullptr, &second_lane).code,
+		std::string("ok"));                                                          // the whole row grows from the end
+	CHECK_EQ(code(BuildingType::Corridor, 30, 33), std::string("half_door"));      // one cell of a dome door only
+	const std::vector<Cell> door_partner{ Cell{ 30, 34 } };
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Corridor, Cell{ 30, 33 }, 0, nullptr, &door_partner).code,
+		std::string("ok"));                                                          // both door cells in the same order
 	CHECK_EQ(code(BuildingType::Corridor, 40, 40), std::string("needs_network"));
 	CHECK_EQ(code(BuildingType::Corridor, 21, 30), std::string("blocks_access"));  // in front of the airlock apron
 	CHECK_EQ(code(BuildingType::ExitDoor, 40, 40), std::string("ok"));             // a second airlock anywhere outside
@@ -515,7 +527,7 @@ TEST_CASE("production: bad initial buildings and inventory report their JSON poi
 	scenario["initialBuildings"].push_back(building("storage", 40, 40));
 	ColonySimulation e;
 	CHECK(!start(e, scenario, makeDefinitions(), &error));
-	CHECK(error.find("needs an entrance") != std::string::npos);
+	CHECK(error.find("needs a door") != std::string::npos);
 }
 
 TEST_CASE("production: names come from the pool in ID order and must be enough")

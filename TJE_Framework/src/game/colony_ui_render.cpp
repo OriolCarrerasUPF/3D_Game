@@ -175,7 +175,8 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			items += (items.empty() ? "" : "  ") + std::string(BuildingCatalog::resourceLabel(type)) + " " + std::to_string(inventory.get(type));
 		}
 		const std::string capacity = "Items " + std::to_string(inventory.getTotal()) + "/" + std::to_string(inventory.getCapacity()) +
-			(simulation.usesCargoCapacity() ? " (cargo)" : "");
+			(simulation.usesCargoCapacity() ? " (cargo)" : "") +
+			(inventory.getTotal() >= inventory.getCapacity() ? " FULL" : "");
 		const UiRect& bar = ui.getResourceBar();
 		const float capacity_width = measureTextWidth(capacity, small_text_scale);
 		const bool full = inventory.getTotal() >= inventory.getCapacity();
@@ -188,6 +189,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	// The selected colonist's role button is drawn as active.
 	const ColonistRecord* selected_colonist = simulation.findColonist(ui.getSelectedColonist());
 	const UiButton current_job_button = selected_colonist ? ColonyUI::jobButton(selected_colonist->job) : UiButton::None;
+	const BuildingRecord* selected_building_record = simulation.findBuilding(ui.getSelectedBuilding());
 
 	// Buttons.
 	for (int i = 0; i < static_cast<int>(UiButton::Count); ++i)
@@ -196,6 +198,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		if (!ui.isButtonVisible(button))
 			continue;
 		const bool active = (button == UiButton::Pause && hud.paused) ||
+			(button == UiButton::ToggleBuilding && selected_building_record && !selected_building_record->enabled) ||
 			(button == UiButton::Build && ui.isBuildMode()) ||
 			(button == UiButton::Overlay && hud.debug_overlay) ||
 			(button != UiButton::None && button == current_job_button);
@@ -203,7 +206,9 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		const UiRect& rect = ui.getButtonRect(button);
 		if (button != UiButton::ClosePopup)
 			quads.add(active ? "ui_button_active" : hot ? "ui_button_hover" : "ui_button", rect);
-		const std::string label = button == UiButton::Pause && hud.paused ? "Resume" : ColonyUI::buttonLabel(button);
+		std::string label = button == UiButton::Pause && hud.paused ? "Resume" : ColonyUI::buttonLabel(button);
+		if (button == UiButton::ToggleBuilding && selected_building_record && !selected_building_record->enabled)
+			label = "Switch on";
 		const float label_width = measureTextWidth(label, text_scale);
 		texts.push_back({ rect.x + (rect.w - label_width) * 0.5f, centeredTextY(rect, text_scale), label,
 			hot ? text_accent : text_white, text_scale });
@@ -283,7 +288,9 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		{
 			const BuildingDefinition* def = simulation.findDefinition(building->type);
 			const std::string label = def ? def->label : std::string("Building");
-			texts.push_back({ x, y, fitText(label + "  #" + std::to_string(building->id), line_room, text_scale), text_accent, text_scale });
+			const float title_room = ui.isButtonVisible(UiButton::ToggleBuilding)
+				? ui.getButtonRect(UiButton::ToggleBuilding).x - x - 6.0f : line_room;
+			texts.push_back({ x, y, fitText(label + "  #" + std::to_string(building->id), title_room, text_scale), text_accent, text_scale });
 			y += 22.0f;
 			const std::string where = std::to_string(building->width) + "x" + std::to_string(building->height) + " at (" +
 				std::to_string(building->origin.x) + ", " + std::to_string(building->origin.z) + "), " +
@@ -329,6 +336,14 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				texts.push_back({ x, y, std::to_string(present) + " present, " + std::to_string(reserved) + " reserved",
 					present > 0 ? text_good : text_white, small_text_scale });
 				y += 15.0f;
+				// Demand-based work: how many workers the plan wants here and why.
+				if (simulation.getWorkRules().enabled && building->isComplete())
+				{
+					texts.push_back({ x, y, fitText("Target: " + std::to_string(building->work_target) + " worker" +
+						(building->work_target == 1 ? "" : "s") + (building->work_note.empty() ? std::string() : " (" + building->work_note + ")"),
+						inner, small_text_scale), text_accent, small_text_scale });
+					y += 15.0f;
+				}
 				// Workers present are inside the building and listed at the bottom (clickable);
 				// here only the ones still on their way.
 				std::string on_the_way;
@@ -392,6 +407,33 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			{
 				for (const std::string& line : wrapText("Adds " + std::to_string(def->storage_capacity) +
 						" item capacity; colonists eat and drink at its entrances", inner, small_text_scale, 2))
+				{
+					texts.push_back({ x, y, line, text_dim, small_text_scale });
+					y += 13.0f;
+				}
+				// P08 storage occupancy: the shared capacity of every Storage and what fills it.
+				const Inventory& inventory = simulation.getInventory();
+				const int storages = simulation.countStorages();
+				const bool full = inventory.getTotal() >= inventory.getCapacity();
+				y += 3.0f;
+				texts.push_back({ x, y, fitText("Colony storage: " + std::to_string(inventory.getTotal()) + "/" +
+					std::to_string(inventory.getCapacity()) + " items in " + std::to_string(storages) +
+					(storages == 1 ? " Storage" : " Storages"), inner, small_text_scale), full ? text_bad : text_white, small_text_scale });
+				y += 14.0f;
+				const float bar_w = inner - 60.0f;
+				const float fraction = inventory.getCapacity() > 0
+					? std::clamp(static_cast<float>(inventory.getTotal()) / static_cast<float>(inventory.getCapacity()), 0.0f, 1.0f) : 1.0f;
+				quads.add("ui_bar_back", UiRect{ x, y, bar_w, 8.0f });
+				quads.add("ui_progress", UiRect{ x, y, bar_w * fraction, 8.0f });
+				y += 12.0f;
+				std::string contents;
+				for (std::size_t i = 0; i < resource_type_count; ++i)
+				{
+					const ResourceType type = static_cast<ResourceType>(i);
+					if (inventory.get(type) > 0)
+						contents += (contents.empty() ? "" : ", ") + std::to_string(inventory.get(type)) + " " + BuildingCatalog::resourceLabel(type);
+				}
+				for (const std::string& line : wrapText(contents.empty() ? std::string("empty") : contents, inner, small_text_scale, 2))
 				{
 					texts.push_back({ x, y, line, text_dim, small_text_scale });
 					y += 13.0f;

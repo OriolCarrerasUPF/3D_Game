@@ -33,6 +33,14 @@
 // Oxygenators, then Greenhouses; indoor oxygen coverage); idle colonists wait inside a
 // dome (hidden) or in the base instead of outside.
 //
+// P08 (plan P08): the copper chain (Copper Mine -> Copper ore -> Copper Processor ->
+// Components) and Aurite's two-input recipe (Steel + Components) run on the same generic
+// recipes; every recipe is checked against the inventory after the whole transaction. Each
+// completed Storage adds its capacity. The player can switch off any building with an
+// operating cost (SetBuildingEnabled): its workers leave at once, its power and water
+// demand disappear from the snapshot, and its progress is kept for when it is switched on.
+// This is how storage saturation and an all-or-nothing brownout are resolved.
+//
 // Tick order (plan P06):
 //   1. utilities: one UtilitySnapshot read by everything below;
 //   2. every colonist: decay needs, mark deaths (releasing their slots);
@@ -116,6 +124,9 @@ struct ColonistRecord
 	BuildingId current_dome = INVALID_BUILDING;
 	Cell work_cell;
 	float job_retry_timer = 0.0f;     // time until an idle colonist looks for work again
+	// Construction first: when a worker at an operating job last looked for a blueprint.
+	float construction_check_timer = 0.0f;
+	std::uint64_t construction_check_revision = std::numeric_limits<std::uint64_t>::max();
 	std::uint64_t evaluated_work_revision = std::numeric_limits<std::uint64_t>::max();
 	std::uint64_t evaluated_grid_revision = std::numeric_limits<std::uint64_t>::max();
 
@@ -185,6 +196,12 @@ struct BuildingRecord
 	std::vector<ColonistId> slots;        // operating slot owners (INVALID_COLONIST = free)
 	std::vector<ColonistId> builders;     // P07: construction slot owners while a blueprint
 	float production_progress = 0.0f;     // work-seconds in the current cycle
+	// Demand-based work (29 Nov 2026): workers this building should have now, the last
+	// computed value (a lower target needs two plans in a row), its need (0..1) and why.
+	int work_target = 0;
+	int work_pending = 0;
+	float work_need = 0.0f;
+	std::string work_note;
 	long long cycles_completed = 0;
 	// P06 utilities, from this tick's snapshot.
 	bool powered = false;                 // no demand, or the colony's generation covers all demand
@@ -277,12 +294,27 @@ public:
 	// "Iron Mine #3"
 	std::string describeBuilding(BuildingId id) const;
 
+	// ---- P08: economy controls and reports -------------------------------------------
+	// A completed building with an operating cost (BuildingDefinition::canBeDisabled).
+	bool canToggle(const BuildingRecord& building) const;
+	// Completed, enabled Storages (each adds its storageCapacity).
+	int countStorages() const;
+	// Demand-based work planning (colonists.json "work"; off without it). Each workplace's
+	// target is BuildingRecord::work_target.
+	const WorkRules& getWorkRules() const;
+	// The stock the plan aims for (vegetables: per living colonist; 0 = no limit).
+	int stockTarget(ResourceType type) const;
+	// "" while the colony's power covers its demand; otherwise "demand 12 > generation 10".
+	std::string powerShortage() const;
+
 	// Shared placement rules for any building with its origin (minimum corner of the
 	// rotated footprint) and quarter turns. Pure: nothing is changed. `pending_corridors`
 	// (P07 strips) are corridor cells planned earlier in the same order: they join the
-	// network and occupy their cells.
+	// network and occupy their cells. `order_cells` are the other cells of the same corridor
+	// order (strip): a corridor cell on a dome door may count on the other door cell being
+	// among them (two-cell doors, team decision 29 Nov 2026).
 	PlacementResult validatePlacement(BuildingType type, Cell origin, int quarter_turns,
-		const std::vector<Cell>* pending_corridors = nullptr) const;
+		const std::vector<Cell>* pending_corridors = nullptr, const std::vector<Cell>* order_cells = nullptr) const;
 	// P07 player placement: validatePlacement plus the `enclosed` check and the cost. The
 	// preview and the PlaceBuilding command both call it.
 	PlacementResult validateConstruction(BuildingType type, Cell origin, int quarter_turns) const;
@@ -404,6 +436,26 @@ private:
 	bool isReservationValid(const ColonistRecord& colonist) const;
 	// Empty string: the next cycle can run; otherwise the blocking reason.
 	std::string productionBlocker(const BuildingRecord& building, BuildingStatus* out_status = nullptr) const;
+	// "" unless `cell` would join `neighbour` on the side of an Exit Door chamber: a chamber
+	// joins the base only beyond its far end (team decision, 29 Nov 2026).
+	std::string airlockSideProblem(Cell cell, Cell neighbour) const;
+	// Two-cell corridors: "" when every contact between `cell` and a passage cell (existing,
+	// `planned` or in `order_cells`) is part of a 2 x 2 square of passage cells; otherwise why not.
+	std::string narrowJoint(Cell cell, const std::vector<Cell>* planned, const std::vector<Cell>* order_cells) const;
+	// P08: the blocker as the building popup shows it, with what the player can do about it.
+	std::string explainBlocker(BuildingStatus status, const std::string& blocker) const;
+	// Recomputes every workplace's work_target (D'Hondt on need / (assigned + 1)).
+	enum class PlanMode : std::uint8_t { Periodic, Structural, Event };
+	void planWork(PlanMode mode);
+	// Workers the building can use now (0 if it cannot run); `start_threshold`: inputs for
+	// one worker for start_seconds are required (event plans).
+	int usefulWorkers(const BuildingRecord& building, bool start_threshold) const;
+	// Hash of which workplaces can run and how many workers they can use (event trigger).
+	std::uint64_t runnableSignature() const;
+	// The nearest eligible blueprint (`construction`) or operating job the colonist can take
+	// (suit check included), or nullptr; `found` is the cell to walk to.
+	BuildingRecord* findJob(const ColonistRecord& colonist, bool construction, Cell& found);
+	// Construction first, then operating jobs; reserves the slot and starts walking.
 	bool selectJob(ColonistRecord& colonist);
 	std::string idleReason(const ColonistRecord& colonist) const;
 	void reserveSlot(ColonistRecord& colonist, BuildingRecord& building, int slot, Cell access_cell);
@@ -434,6 +486,9 @@ private:
 	bool infinite_needs = false;       // dev tool (F2)
 	BuildingId next_building_id = 1;
 	std::uint64_t work_revision = 0;
+	float plan_timer = 0.0f;           // time until the next work plan
+	bool plan_dirty = true;            // a structural change: plan at the next tick, at once
+	std::uint64_t runnable_signature = 0; // runnableSignature() at the last plan or event
 	UtilitySnapshot utilities;
 	std::uint64_t utility_signature = 0;
 	std::set<std::pair<int, int>> debug_obstacles;

@@ -1,6 +1,7 @@
 #include "colonist_catalog.h"
 
 #include "asset_catalog.h"
+#include "building_catalog.h"
 #include "json_data.h"
 
 #include <set>
@@ -15,12 +16,13 @@ ColonistCatalogLoadResult ColonistCatalog::load(const std::filesystem::path& pat
 	roles.clear();
 	names.clear();
 	need_rules = NeedRules();
+	work_rules = WorkRules();
 	source_path = path;
 	ColonistCatalogLoadResult result;
 	DataLoadError error;
 	Json document;
 	if (!json_data::loadJson(path, document, error) ||
-		!json_data::validateKeys(document, {"schemaVersion", "roles", "names", "needs"}, {}, path, "", error) ||
+		!json_data::validateKeys(document, {"schemaVersion", "roles", "names", "needs"}, {"work"}, path, "", error) ||
 		!json_data::checkSchemaVersion(document, 1, path, error) ||
 		!json_data::requireArray(document["roles"], 1, path, "/roles", error))
 	{
@@ -104,9 +106,35 @@ ColonistCatalogLoadResult ColonistCatalog::load(const std::filesystem::path& pat
 		return result;
 	}
 
+	// Work planning (optional): every key of the section is required; vegetables have a
+	// per-colonist target instead of a fixed one.
+	WorkRules work;
+	if (document.contains("work"))
+	{
+		const Json& section = document["work"];
+		const std::string wp = "/work";
+		if (!json_data::validateKeys(section, {"planSeconds", "horizonSeconds", "startSeconds", "stockTargets", "vegetablesPerColonist"}, {}, path, wp, error) ||
+			!json_data::readFloatInRange(section["planSeconds"], 1.0f, 600.0f, work.plan_seconds, path, wp + "/planSeconds", error) ||
+			!json_data::readFloatInRange(section["horizonSeconds"], 1.0f, 3600.0f, work.horizon_seconds, path, wp + "/horizonSeconds", error) ||
+			!json_data::readFloatInRange(section["startSeconds"], 0.0f, 3600.0f, work.start_seconds, path, wp + "/startSeconds", error) ||
+			!BuildingCatalog::readResourceAmounts(section["stockTargets"], 100000, work.stock_targets, path, wp + "/stockTargets", error) ||
+			!json_data::readFloatInRange(section["vegetablesPerColonist"], 0.0f, 100.0f, work.vegetables_per_colonist, path, wp + "/vegetablesPerColonist", error))
+		{
+			result.error = error;
+			return result;
+		}
+		if (work.stock_targets[ResourceType::Vegetables] != 0)
+		{
+			result.error = json_data::makeError(path, wp + "/stockTargets/vegetables", "use vegetablesPerColonist for the vegetable target");
+			return result;
+		}
+		work.enabled = true;
+	}
+
 	roles.swap(parsed);
 	names.swap(parsed_names);
 	need_rules = rules;
+	work_rules = work;
 	return result;
 }
 

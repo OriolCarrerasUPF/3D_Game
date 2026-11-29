@@ -217,3 +217,31 @@ TEST_CASE("ui: building selection uses the popup without role buttons")
 	CHECK(ui.isPointerOverUi(300.0f, bar.y + bar.h * 0.5f));
 	CHECK(ui.getPopupRect().y >= bar.y + bar.h);
 }
+
+TEST_CASE("ui: the On/Off switch shows only for a switchable building and fires ToggleBuilding")
+{
+	ColonyUI ui;
+	ui.layout(800.0f, 600.0f);
+	CHECK(!ui.isButtonVisible(UiButton::ToggleBuilding));
+	// Game offers it only for buildings with an operating cost.
+	ui.selectBuilding(4);
+	CHECK(!ui.isButtonVisible(UiButton::ToggleBuilding));
+	ui.setBuildingToggleAvailable(true);
+	CHECK(ui.isButtonVisible(UiButton::ToggleBuilding));
+	const UiRect& popup = ui.getPopupRect();
+	const UiRect& toggle = ui.getButtonRect(UiButton::ToggleBuilding);
+	const UiRect& close = ui.getButtonRect(UiButton::ClosePopup);
+	CHECK(toggle.x >= popup.x && toggle.x + toggle.w <= popup.x + popup.w);
+	CHECK(toggle.y >= popup.y && toggle.y + toggle.h <= popup.y + popup.h);
+	CHECK(toggle.x + toggle.w <= close.x); // never under the close button
+	press(ui, PointerType::Down, centerX(toggle), centerY(toggle));
+	const UiPointerResult up = press(ui, PointerType::Up, centerX(toggle), centerY(toggle));
+	CHECK(up.consumed);
+	CHECK(up.action == UiAction::ToggleBuilding);
+	CHECK_EQ(ui.getSelectedBuilding(), 4u); // switching keeps the popup open
+	// A colonist popup never shows it; selecting another building waits for Game again.
+	ui.select(1);
+	CHECK(!ui.isButtonVisible(UiButton::ToggleBuilding));
+	ui.selectBuilding(5);
+	CHECK(!ui.isButtonVisible(UiButton::ToggleBuilding));
+}

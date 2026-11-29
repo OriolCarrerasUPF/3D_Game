@@ -495,7 +495,10 @@ TEST_CASE("survival: no Farmer means no vegetables; a Farmer grows them")
 
 	scenario["initialColonists"] = Json::array({ colonist(1, "farmer", 18, 31) });
 	ColonySimulation farm;
-	if (!start(farm, scenario, makeDefinitions()))
+	// Mechanics only: with the work plan on, one colonist's 2-vegetable target is already met.
+	GameDefinitions no_plan = makeDefinitions();
+	no_plan.colonists.setWorkRules(WorkRules());
+	if (!start(farm, scenario, no_plan))
 		return;
 	run(farm, 60.0f);
 	const BuildingRecord* greenhouse = firstOfType(farm, BuildingType::Greenhouse);

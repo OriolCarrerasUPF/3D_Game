@@ -206,7 +206,8 @@ struct Route
 // and ColonySimulation::apply() returns a CommandResult. Commands are applied once
 // per frame, FIFO, before that frame's ticks (also while paused). AssignJob is the
 // P05 role order from the colonist popup; PlaceBuilding and PlaceCorridorStrip are the
-// P07 build orders (paid at placement); later steps add CallRocket (P09) and Restart (P10).
+// P07 build orders (paid at placement); SetBuildingEnabled is the P08 on/off switch;
+// later steps add CallRocket (P09) and Restart (P10).
 // ---------------------------------------------------------------------------
 
 enum class CommandKind : std::uint8_t
@@ -219,7 +220,8 @@ enum class CommandKind : std::uint8_t
 	PlaceBuilding,             // P07: pay and place one blueprint (type, origin, quarter turns)
 	PlaceCorridorStrip,        // P07: pay and place a dragged 2-cell corridor strip (start, cursor, orientation, side)
 	SetInfiniteResources,      // dev tool (F1): construction is free and never refused for its cost
-	SetInfiniteNeeds           // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
+	SetInfiniteNeeds,          // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
+	SetBuildingEnabled         // P08: switch a completed building with an operating cost on/off (building, flag)
 };
 
 struct GameCommand
@@ -235,6 +237,7 @@ struct GameCommand
 	Cell cell_to;              // PlaceCorridorStrip: cell under the cursor (cell = drag start)
 	int side = 1;              // PlaceCorridorStrip: +1 / -1, side of the second lane
 	bool along_x = true;       // PlaceCorridorStrip: runs along X (lanes stacked in Z) or along Z (lanes side by side in X)
+	BuildingId building = INVALID_BUILDING; // SetBuildingEnabled
 
 	static GameCommand placeDebugObstacleAhead(ColonistId id)
 	{
@@ -294,6 +297,14 @@ struct GameCommand
 	{
 		GameCommand command;
 		command.kind = CommandKind::SetInfiniteNeeds;
+		command.flag = enabled;
+		return command;
+	}
+	static GameCommand setBuildingEnabled(BuildingId id, bool enabled)
+	{
+		GameCommand command;
+		command.kind = CommandKind::SetBuildingEnabled;
+		command.building = id;
 		command.flag = enabled;
 		return command;
 	}

@@ -79,10 +79,19 @@ TEST_CASE("buildings: shipped buildings.json has the 13 MVP types plus the Corri
 	CHECK(mine->recipe && mine->recipe->per_present_worker);
 	CHECK_EQ(mine->recipe->outputs[ResourceType::IronOre], 1);
 	CHECK_NEAR(mine->recipe->seconds, 5.0, 1e-6);
-	CHECK(processor->recipe && !processor->recipe->per_present_worker);
+	// 29 Nov 2026: every present worker adds a cycle in the processors and the Greenhouse too.
+	CHECK(processor->recipe && processor->recipe->per_present_worker);
+	for (BuildingType type : { BuildingType::CopperProcessor, BuildingType::AuriteProcessor, BuildingType::Greenhouse })
+		CHECK(catalog.find(type) && catalog.find(type)->recipe && catalog.find(type)->recipe->per_present_worker);
 	CHECK_EQ(processor->recipe->inputs[ResourceType::IronOre], 1);
 	CHECK_EQ(processor->recipe->outputs[ResourceType::Steel], 1);
-	CHECK_EQ(processor->operation_slots, 1);
+	CHECK_EQ(processor->operation_slots, 5);
+	// 29 Nov 2026: processors and the Greenhouse have 5 slots; Engineers run the Aurite
+	// Processor (Steel + Components -> Aurite).
+	CHECK(processor->operation_role == Job::Miner);
+	CHECK_EQ(greenhouse->operation_slots, 5);
+	const BuildingDefinition* aurite = catalog.find(BuildingType::AuriteProcessor);
+	CHECK(aurite && aurite->operation_role == Job::Engineer && aurite->operation_slots == 5);
 	// P05B: the Exit Door is a 2 x 3 airlock; its two chamber rows become inside and the
 	// two apron-to-chamber edges are its crossings.
 	CHECK(door->placement == PlacementKind::Airlock && door->zone == BuildingZone::Network);

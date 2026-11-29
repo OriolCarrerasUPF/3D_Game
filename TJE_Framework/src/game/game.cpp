@@ -142,7 +142,7 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
-		"Esc/right-click cancel; colonist popup: role buttons" << std::endl;
+		"Esc/right-click cancel; colonist popup: role buttons; building popup: Switch off/on" << std::endl;
 	std::cout << " + Debug keys: F1 infinite resources, F2 needs always full, F3 overlay, F4 obstacle ahead of the colonist, F6 clear obstacles, "
 		"F7 open/close Exit Door, F8 edge scrolling" << std::endl;
 }
@@ -287,6 +287,11 @@ void Game::update(double seconds_elapsed)
 		ui.clearSelection();
 	// P05B: the dome popup lists the colonists inside it; the rows are clickable.
 	ui.setOccupants(simulation.occupants(ui.getSelectedBuilding()));
+	// P08: the On/Off switch is offered only for buildings with an operating cost.
+	{
+		const BuildingRecord* selected_building = simulation.findBuilding(ui.getSelectedBuilding());
+		ui.setBuildingToggleAvailable(selected_building && simulation.canToggle(*selected_building));
+	}
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
 	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
@@ -505,6 +510,10 @@ void Game::handleUiAction(UiAction action)
 			queueCommand(GameCommand::assignJob(ui.getSelectedColonist(), job));
 		break;
 	}
+	case UiAction::ToggleBuilding:    // P08 building popup: switch on/off through the command queue
+		if (const BuildingRecord* building = simulation.findBuilding(ui.getSelectedBuilding()))
+			queueCommand(GameCommand::setBuildingEnabled(building->id, !building->enabled));
+		break;
 	case UiAction::SelectOccupant:    // P05B dome popup: open the clicked occupant's popup
 		if (ui.getClickedOccupant() != INVALID_COLONIST)
 			ui.select(ui.getClickedOccupant());

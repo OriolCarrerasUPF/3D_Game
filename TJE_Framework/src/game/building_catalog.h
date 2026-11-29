@@ -90,6 +90,13 @@ struct BuildingDefinition
 	// Corridors and the Exit Door: colonists walk on the footprint, nothing is blocked.
 	bool hasWalkableFootprint() const { return placement != PlacementKind::Footprint; }
 	bool isDome() const { return zone == BuildingZone::Interior; }
+	// P08: the player may switch it off (plan P08 item 7): it has an operating cost (workers,
+	// power or water). The Exit Door is excluded: a disabled door would close the only way
+	// in or out (C5), and its power only feeds the suit refill.
+	bool canBeDisabled() const
+	{
+		return placement == PlacementKind::Footprint && (has_operation || power_demand > 0.0f || water_demand > 0.0f);
+	}
 
 	bool offersService(ServiceType service) const
 	{

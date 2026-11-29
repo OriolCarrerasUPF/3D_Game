@@ -12,6 +12,7 @@ namespace
 	constexpr float job_button_height = 24.0f;
 	constexpr float popup_margin = 10.0f;
 	constexpr float close_size = 22.0f;
+	constexpr float toggle_width = 84.0f;
 	constexpr float build_panel_width = 880.0f;
 	constexpr float build_panel_height = 112.0f;   // tabs + title, item row, ghost status
 	constexpr float build_tab_width = 86.0f;
@@ -66,6 +67,9 @@ void ColonyUI::layout(float new_width, float new_height)
 	popup = UiRect{ width - popup_w - popup_margin, popup_top, popup_w, popup_h };
 	buttons[static_cast<int>(UiButton::ClosePopup)] =
 		UiRect{ popup.x + popup.w - close_size - 6.0f, popup.y + 6.0f, close_size, close_size };
+	// P08 On/Off switch in the building popup's title row, left of the close button.
+	buttons[static_cast<int>(UiButton::ToggleBuilding)] =
+		UiRect{ popup.x + popup.w - close_size - 12.0f - toggle_width, popup.y + 6.0f, toggle_width, close_size };
 
 	// Role buttons along the bottom of the colonist popup: [Engineer][Miner][Farmer].
 	const float job_gap = 6.0f;
@@ -94,6 +98,8 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 		return isPopupVisible();
 	if (button == UiButton::JobEngineer || button == UiButton::JobMiner || button == UiButton::JobFarmer)
 		return selected_colonist != INVALID_COLONIST;
+	if (button == UiButton::ToggleBuilding)
+		return isBuildingToggleAvailable();
 	return static_cast<int>(button) < static_cast<int>(UiButton::Count);
 }
 
@@ -397,6 +403,7 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::JobEngineer: return "Engineer";
 	case UiButton::JobMiner: return "Miner";
 	case UiButton::JobFarmer: return "Farmer";
+	case UiButton::ToggleBuilding: return "Switch off";
 	default: return "";
 	}
 }
@@ -414,6 +421,7 @@ UiAction ColonyUI::actionFor(UiButton button)
 	case UiButton::JobEngineer: return UiAction::AssignEngineer;
 	case UiButton::JobMiner: return UiAction::AssignMiner;
 	case UiButton::JobFarmer: return UiAction::AssignFarmer;
+	case UiButton::ToggleBuilding: return UiAction::ToggleBuilding;
 	default: return UiAction::None;
 	}
 }

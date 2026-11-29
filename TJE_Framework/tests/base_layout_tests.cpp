@@ -379,8 +379,11 @@ TEST_CASE("base layout: walkable dome placement rules")
 		return;
 	}
 	auto code = [&](BuildingType type, int x, int z, int q = 0) { return simulation.validatePlacement(type, Cell{ x, z }, q).code; };
-	// A corridor joins on a dome entrance candidate ((30, 28) is one of the Storage's)...
-	CHECK_EQ(code(BuildingType::Corridor, 30, 28), std::string("ok"));
+	// A corridor joins on a dome door ((30, 28) and (31, 28) are the Storage's north door)
+	// only if it covers both door cells (two-cell doors, 29 Nov 2026)...
+	CHECK_EQ(code(BuildingType::Corridor, 30, 28), std::string("half_door"));
+	const std::vector<Cell> partner{ Cell{ 31, 28 } };
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Corridor, Cell{ 30, 28 }, 0, nullptr, &partner).code, std::string("ok"));
 	// ...but not beside a dome wall that has no entrance there.
 	CHECK_EQ(code(BuildingType::Corridor, 29, 28), std::string("needs_network"));
 	// (A dome opening into another dome, `access_blocked`, cannot happen with 4 x 4 domes:

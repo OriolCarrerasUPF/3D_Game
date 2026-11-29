@@ -307,18 +307,37 @@ TEST_CASE("construction: corridor strips grow from the network and are paid in f
 	CHECK_EQ(broke.getInventory().get(ResourceType::Steel), 1);
 }
 
-TEST_CASE("construction: a strip dragged beside a corridor keeps both lanes")
+TEST_CASE("construction: corridors join with their whole 2-cell width, never staggered")
 {
 	ScenarioDefinition scenario = loadScenario("data/arkfall/dev/survival.json");
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
-	// The corridor runs x 25..38 on z 30..31. Dragging east on z 29 with the second lane on
-	// z 30: the z 29 cell of each row joins through the z 30 cell of the same row.
-	const CorridorStripPreview strip = simulation.previewCorridorStrip(Cell{ 39, 29 }, Cell{ 44, 29 }, true, 1);
-	CHECK(strip.valid);
-	CHECK_EQ(strip.valid_cells.size(), strip.cells.size());
-	CHECK(!strip.valid_cells.empty() && strip.valid_cells.front() == (Cell{ 39, 29 }));
+	// The corridor runs x 25..38 on z 30..31. A strip on z 29..30 would touch its end with
+	// one cell only (a staggered joint, team decision 29 Nov 2026): refused.
+	const CorridorStripPreview staggered = simulation.previewCorridorStrip(Cell{ 39, 29 }, Cell{ 44, 29 }, true, 1);
+	CHECK(!staggered.valid);
+	CHECK(staggered.valid_cells.empty());
+	bool narrow = false;
+	for (const PlacementResult& result : staggered.results)
+		narrow = narrow || (result.code == "narrow_joint" && result.reason.find("whole width") != std::string::npos);
+	CHECK(narrow);
+	// Lined up on z 30..31 it continues the corridor: every cell is valid.
+	const CorridorStripPreview aligned = simulation.previewCorridorStrip(Cell{ 39, 30 }, Cell{ 44, 30 }, true, 1);
+	CHECK(aligned.valid);
+	CHECK_EQ(aligned.valid_cells.size(), aligned.cells.size());
+	CHECK(!aligned.valid_cells.empty() && aligned.valid_cells.front() == (Cell{ 39, 30 }));
+	// A branch leaving the side with both lanes (x 30..31, going north) is a T junction: valid.
+	const CorridorStripPreview branch = simulation.previewCorridorStrip(Cell{ 30, 29 }, Cell{ 30, 27 }, false, 1);
+	CHECK(branch.valid);
+	CHECK_EQ(branch.valid_cells.size(), branch.cells.size());
+	// A corner that overlaps the end by one cell (x 38..39 going north) is staggered.
+	const CorridorStripPreview corner = simulation.previewCorridorStrip(Cell{ 38, 29 }, Cell{ 38, 27 }, false, 1);
+	CHECK(!corner.valid);
+	// A single cell is checked as a whole row when its partner is in the same order.
+	const std::vector<Cell> partner{ Cell{ 39, 31 } };
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Corridor, Cell{ 39, 30 }, 0).code, std::string("narrow_joint"));
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Corridor, Cell{ 39, 30 }, 0, nullptr, &partner).code, std::string("ok"));
 }
 
 TEST_CASE("construction: nothing may enclose part of the outside that holds a target")
@@ -503,14 +522,161 @@ TEST_CASE("construction: a vertical corridor strip has its lanes left and right"
 		return;
 	// Airlock at (22, 30) turned 270 deg: its chamber (23..24, 30..31) opens east at x = 25.
 	placeOk(simulation, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
-	// Vertical strip from the chamber's east side going south: lanes x 25 and 26.
-	const CommandResult placed = simulation.apply(GameCommand::placeCorridorStrip(Cell{ 25, 30 }, Cell{ 25, 26 }, false, 1));
+	// Vertical strip from the chamber's east side going south: lanes x 25 and 26. Its first
+	// row (z 31, with z 30) meets the chamber with its whole width.
+	const CommandResult placed = simulation.apply(GameCommand::placeCorridorStrip(Cell{ 25, 31 }, Cell{ 25, 26 }, false, 1));
 	CHECK(placed.accepted);
-	CHECK_EQ(placed.buildings.size(), static_cast<std::size_t>(10));
+	CHECK_EQ(placed.buildings.size(), static_cast<std::size_t>(12));
 	for (BuildingId id : placed.buildings)
 	{
 		const BuildingRecord* cell = simulation.findBuilding(id);
 		CHECK(cell && (cell->origin.x == 25 || cell->origin.x == 26));
-		CHECK(cell && cell->origin.z >= 26 && cell->origin.z <= 30);
+		CHECK(cell && cell->origin.z >= 26 && cell->origin.z <= 31);
 	}
+	// Starting one row lower would touch the chamber with one cell only: refused.
+	ColonySimulation other;
+	if (!startShipped(other))
+		return;
+	placeOk(other, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
+	CHECK(!other.apply(GameCommand::placeCorridorStrip(Cell{ 25, 30 }, Cell{ 25, 26 }, false, 1)).accepted);
+}
+
+namespace
+{
+	bool hasCell(const std::vector<Cell>& cells, Cell cell)
+	{
+		return std::find(cells.begin(), cells.end(), cell) != cells.end();
+	}
+}
+
+TEST_CASE("construction: two-cell doors - a corridor covers both door cells or neither")
+{
+	// dev/economy.json: the Oxygenator at (46, 26) has its east door at (50, 27) and (50, 28);
+	// the corridor network ends at (48, 30..31).
+	ColonySimulation simulation;
+	if (!start(simulation, loadScenario("data/arkfall/dev/economy.json")))
+		return;
+	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
+	CHECK(simulation.apply(GameCommand::placeCorridorStrip(Cell{ 49, 30 }, Cell{ 51, 30 }, true, 1)).accepted);
+
+	// The strip of the screenshot: it stops one row short, so only (50, 28) touches the
+	// door. That cell is refused, and (51, 28) with it (alone it would be a 1-cell corridor);
+	// the full row (50..51, 29) is still placed.
+	const CorridorStripPreview short_strip = simulation.previewCorridorStrip(Cell{ 50, 29 }, Cell{ 50, 28 }, false, 1);
+	CHECK(short_strip.valid);
+	CHECK(!hasCell(short_strip.valid_cells, Cell{ 50, 28 }));
+	CHECK(!hasCell(short_strip.valid_cells, Cell{ 51, 28 }));
+	CHECK(hasCell(short_strip.valid_cells, Cell{ 50, 29 }));
+	CHECK(hasCell(short_strip.valid_cells, Cell{ 51, 29 }));
+	for (std::size_t i = 0; i < short_strip.cells.size(); ++i)
+		if (short_strip.cells[i] == (Cell{ 50, 28 }))
+		{
+			CHECK_EQ(short_strip.results[i].code, std::string("half_door"));
+			CHECK(short_strip.results[i].reason.find("both cells") != std::string::npos);
+		}
+
+	// One row longer: both door cells are covered and every cell is valid.
+	const CorridorStripPreview full_strip = simulation.previewCorridorStrip(Cell{ 50, 29 }, Cell{ 50, 27 }, false, 1);
+	CHECK(full_strip.valid);
+	CHECK_EQ(full_strip.valid_cells.size(), full_strip.cells.size());
+
+	// The second lane on the other side would run into the Oxygenator: still only one door
+	// cell, still refused.
+	const CorridorStripPreview along_wall = simulation.previewCorridorStrip(Cell{ 50, 29 }, Cell{ 50, 28 }, false, -1);
+	CHECK(!hasCell(along_wall.valid_cells, Cell{ 50, 28 }));
+
+	// Placing it creates exactly the valid cells.
+	const CommandResult placed = simulation.apply(GameCommand::placeCorridorStrip(Cell{ 50, 29 }, Cell{ 50, 28 }, false, 1));
+	CHECK(placed.accepted);
+	CHECK_EQ(placed.buildings.size(), short_strip.valid_cells.size());
+	CHECK(!simulation.isPassageCell(Cell{ 50, 28 }));
+}
+
+TEST_CASE("construction: two-cell doors - a dome needs a whole door on the corridor")
+{
+	ColonySimulation simulation;
+	if (!start(simulation, loadScenario("data/arkfall/dev/economy.json")))
+		return;
+	// (46, 32): its north door (47, 31), (48, 31) is all on the corridor.
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Storage, Cell{ 46, 32 }, 0).code, std::string("ok"));
+	// (47, 32): its north door would be (48, 31) on the corridor and (49, 31) outside.
+	const PlacementResult half = simulation.validatePlacement(BuildingType::Storage, Cell{ 47, 32 }, 0);
+	CHECK_EQ(half.code, std::string("half_door"));
+	CHECK(half.reason.find("both door cells") != std::string::npos);
+}
+
+TEST_CASE("construction: an Exit Door chamber joins the base only at its far end")
+{
+	// Shipped map, airlock at (22, 30) turned 270 deg: apron x 22, chamber (23..24, 30..31),
+	// far end beyond x 24, i.e. cells (25, 30) and (25, 31).
+	ColonySimulation simulation;
+	if (!startShipped(simulation))
+		return;
+	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
+	placeOk(simulation, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
+
+	// A strip along the chamber's side (z 32..33): its cells next to the chamber are refused.
+	const CorridorStripPreview side_only = simulation.previewCorridorStrip(Cell{ 23, 32 }, Cell{ 26, 32 }, true, 1);
+	CHECK(!side_only.valid);
+	CHECK_EQ(side_only.results.front().code, std::string("airlock_side"));
+	CHECK(side_only.results.front().reason.find("far end") != std::string::npos);
+
+	// From the far end it is fine (the corridor of the screenshot's right side).
+	CHECK(simulation.apply(GameCommand::placeCorridorStrip(Cell{ 25, 30 }, Cell{ 28, 30 }, true, 1)).accepted);
+	// The same side strip now joins the corridor, but never the chamber's side: the two
+	// cells against the chamber are refused, the lone stepped cell (24, 33) too, the rest
+	// is placed.
+	const CorridorStripPreview side = simulation.previewCorridorStrip(Cell{ 23, 32 }, Cell{ 27, 32 }, true, 1);
+	CHECK(side.valid);
+	for (std::size_t i = 0; i < side.cells.size(); ++i)
+	{
+		const Cell cell = side.cells[i];
+		if (cell.z == 32 && cell.x <= 24)
+			CHECK_EQ(side.results[i].code, std::string("airlock_side"));
+		CHECK_EQ(hasCell(side.valid_cells, cell), cell.x >= 25);
+	}
+
+	// A dome whose door would open on the chamber's side is refused; beyond the far end it
+	// is fine (on a fresh map, before the corridor).
+	CHECK_EQ(simulation.validatePlacement(BuildingType::Storage, Cell{ 23, 26 }, 0).code, std::string("airlock_side"));
+	ColonySimulation fresh;
+	if (!startShipped(fresh))
+		return;
+	placeOk(fresh, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
+	CHECK_EQ(fresh.validatePlacement(BuildingType::Storage, Cell{ 25, 29 }, 0).code, std::string("ok"));
+
+	// A second Exit Door whose chamber side touches the corridor is refused too: at (29, 29)
+	// facing +z its chamber (29..30, 30..31) would touch the corridor end (28, 30..31) with
+	// its side.
+	CHECK_EQ(simulation.validatePlacement(BuildingType::ExitDoor, Cell{ 29, 29 }, 0).code, std::string("airlock_side"));
+}
+
+TEST_CASE("construction: a single 2-cell row is a valid corridor, but never staggered")
+{
+	// The case of the screenshot: one row of two cells right in front of a dome door. In
+	// dev/economy.json the Oxygenator at (46, 26) has its east door at (50, 27) and (50, 28).
+	ColonySimulation simulation;
+	if (!start(simulation, loadScenario("data/arkfall/dev/economy.json")))
+		return;
+	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
+	const CorridorStripPreview row = simulation.previewCorridorStrip(Cell{ 50, 27 }, Cell{ 50, 27 }, true, 1);
+	CHECK(row.valid);
+	CHECK_EQ(row.valid_cells.size(), static_cast<std::size_t>(2));
+	CHECK(hasCell(row.valid_cells, Cell{ 50, 27 }) && hasCell(row.valid_cells, Cell{ 50, 28 }));
+	const CommandResult placed = simulation.apply(GameCommand::placeCorridorStrip(Cell{ 50, 27 }, Cell{ 50, 27 }, true, 1));
+	CHECK(placed.accepted);
+	CHECK_EQ(placed.buildings.size(), static_cast<std::size_t>(2));
+
+	// A single row shifted by one cell against the end of a corridor is still a staggered
+	// joint (dev/survival.json: corridor x 25..38 on z 30..31; the row (39, 31)-(39, 32)).
+	ColonySimulation survival;
+	if (!start(survival, loadScenario("data/arkfall/dev/survival.json")))
+		return;
+	const CorridorStripPreview shifted = survival.previewCorridorStrip(Cell{ 39, 31 }, Cell{ 39, 31 }, true, 1);
+	CHECK(!shifted.valid);
+	CHECK(shifted.valid_cells.empty());
+	// Lined up with the corridor (z 30..31) the same single row continues it.
+	const CorridorStripPreview lined_up = survival.previewCorridorStrip(Cell{ 39, 30 }, Cell{ 39, 30 }, true, 1);
+	CHECK(lined_up.valid);
+	CHECK_EQ(lined_up.valid_cells.size(), static_cast<std::size_t>(2));
 }
