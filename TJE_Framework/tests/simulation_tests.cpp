@@ -27,6 +27,7 @@ namespace
 			"cargoCapacity": 100,
 			"initialBuildings": [ { "type": "exit_door", "origin": [4, 6], "quarterTurns": 3 },
 				{ "type": "corridor", "from": [7, 6], "to": [10, 7] } ],
+			"arkPassengers": 0, "arrivalDefaultJob": "engineer", "rocketBatchSize": 10, "victoryPopulation": 100,
 			"debugRoute": { "colonistId": 1, "loop": true, "dwellSeconds": 0.5,
 				"stops": [ { "label": "store", "cell": [9, 7] }, { "label": "mine", "cell": [5, 1] } ] }
 		})");
@@ -314,6 +315,7 @@ TEST_CASE("simulation: a debug route that needs a missing door is rejected at st
 		"deposits": [], "staticBlockers": [],
 		"initialColonists": [ { "id": 1, "job": "miner", "cell": [2, 7], "needs": { "hunger": 100, "thirst": 100, "oxygen": 100 } } ],
 		"initialInventory": {}, "cargoCapacity": 100,
+		"arkPassengers": 0, "arrivalDefaultJob": "engineer", "rocketBatchSize": 10, "victoryPopulation": 100,
 		"initialBuildings": [ { "type": "exit_door", "origin": [4, 6], "quarterTurns": 3 },
 			{ "type": "corridor", "from": [7, 6], "to": [10, 7] } ],
 		"debugRoute": { "colonistId": 1, "loop": false, "dwellSeconds": 0,

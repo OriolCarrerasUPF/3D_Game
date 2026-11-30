@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "grid": {"width": 64, "height": 64, "cellSize": 1.0, "originXZ": [-32.0, -32.0]},
+  "deposits": [
+    {"id": "iron_deposit", "resource": "iron", "cell": [8, 12]},
+    {"id": "copper_deposit", "resource": "copper", "cell": [55, 12]}
+  ],
+  "staticBlockers": [],
+  "initialColonists": [
+    {"id": 1, "job": "miner", "cell": [28, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 2, "job": "miner", "cell": [29, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 3, "job": "miner", "cell": [30, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 4, "job": "miner", "cell": [31, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 5, "job": "miner", "cell": [32, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 6, "job": "miner", "cell": [33, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 7, "job": "miner", "cell": [34, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 8, "job": "miner", "cell": [35, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 9, "job": "miner", "cell": [36, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 10, "job": "miner", "cell": [37, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 11, "job": "miner", "cell": [38, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 12, "job": "miner", "cell": [39, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 13, "job": "miner", "cell": [40, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 14, "job": "engineer", "cell": [41, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 15, "job": "engineer", "cell": [42, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}},
+    {"id": 16, "job": "farmer", "cell": [43, 30], "needs": {"hunger": 100, "thirst": 100, "oxygen": 100}}
+  ],
+  "initialInventory": {"steel": 20, "components": 10, "vegetables": 20},
+  "cargoCapacity": 100,
+  "initialBuildings": [
+    {"type": "exit_door", "origin": [22, 30], "quarterTurns": 3},
+    {"type": "corridor", "from": [25, 30], "to": [48, 31]},
+    {"type": "storage", "origin": [26, 26], "quarterTurns": 0},
+    {"type": "storage", "origin": [31, 26], "quarterTurns": 0},
+    {"type": "storage", "origin": [36, 26], "quarterTurns": 0},
+    {"type": "storage", "origin": [41, 26], "quarterTurns": 0},
+    {"type": "oxygenator", "origin": [46, 26], "quarterTurns": 0},
+    {"type": "greenhouse", "origin": [26, 32], "quarterTurns": 0},
+    {"type": "iron_processor", "origin": [31, 32], "quarterTurns": 0},
+    {"type": "copper_processor", "origin": [36, 32], "quarterTurns": 0},
+    {"type": "aurite_processor", "origin": [41, 32], "quarterTurns": 0},
+    {"type": "iron_mine", "origin": [8, 12], "quarterTurns": 0},
+    {"type": "copper_mine", "origin": [55, 12], "quarterTurns": 0},
+    {"type": "water_extractor", "origin": [40, 42], "quarterTurns": 0},
+    {"type": "solar_panel", "origin": [40, 50], "quarterTurns": 0},
+    {"type": "solar_panel", "origin": [46, 50], "quarterTurns": 0},
+    {"type": "landing_pad", "origin": [14, 34], "quarterTurns": 0}
+  ],
+  "arkPassengers": 84,
+  "arrivalDefaultJob": "engineer",
+  "rocketBatchSize": 10,
+  "victoryPopulation": 100
+}

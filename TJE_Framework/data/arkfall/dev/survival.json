@@ -23,5 +23,9 @@
     {"type": "greenhouse", "origin": [31, 32], "quarterTurns": 0},
     {"type": "water_extractor", "origin": [40, 40], "quarterTurns": 0},
     {"type": "solar_panel", "origin": [40, 50], "quarterTurns": 0}
-  ]
+  ],
+  "arkPassengers": 0,
+  "arrivalDefaultJob": "engineer",
+  "rocketBatchSize": 10,
+  "victoryPopulation": 100
 }

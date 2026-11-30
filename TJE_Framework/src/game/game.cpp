@@ -142,7 +142,8 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
-		"Esc/right-click cancel; colonist popup: role buttons; building popup: Switch off/on" << std::endl;
+		"Esc/right-click cancel; colonist popup: role buttons; building popup: Switch off/on; "
+		"Landing Pad selected: Call rocket button or L" << std::endl;
 	std::cout << " + Debug keys: F1 infinite resources, F2 needs always full, F3 overlay, F4 obstacle ahead of the colonist, F6 clear obstacles, "
 		"F7 open/close Exit Door, F8 edge scrolling" << std::endl;
 }
@@ -276,6 +277,18 @@ void Game::update(double seconds_elapsed)
 	for (int i = 0; i < steps; ++i)
 		fixedUpdate(simulation_clock.getStepSeconds());
 
+	// P09: victory or defeat stops the simulation; the camera, selection and popups keep
+	// working. Build mode closes, because no order is accepted any more.
+	if (simulation.isGameOver() && !outcome_announced)
+	{
+		outcome_announced = true;
+		const bool victory = simulation.getOutcome() == Outcome::Victory;
+		std::cout << (victory ? " + VICTORY: " : " - DEFEAT: ") << simulation.getOutcomeDetail() << std::endl;
+		ui.setBuildMode(false);
+		corridor_dragging = corridor_release_pending = false;
+		ui.showMessage(victory ? "Victory! The Meridian can land." : "Defeat: the colony is lost.", 8.0f);
+	}
+
 	// 5. Views follow the simulation once per frame, interpolated between fixed steps.
 	if (ui.getSelectedColonist() != INVALID_COLONIST)
 	{
@@ -292,6 +305,9 @@ void Game::update(double seconds_elapsed)
 		const BuildingRecord* selected_building = simulation.findBuilding(ui.getSelectedBuilding());
 		ui.setBuildingToggleAvailable(selected_building && simulation.canToggle(*selected_building));
 	}
+	// P09: the Call rocket button is offered on a completed Landing Pad (the reason a call is
+	// refused is shown in the popup and in the command result).
+	ui.setRocketCallAvailable(selectedLandingPad() != nullptr);
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
 	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
@@ -514,6 +530,9 @@ void Game::handleUiAction(UiAction action)
 		if (const BuildingRecord* building = simulation.findBuilding(ui.getSelectedBuilding()))
 			queueCommand(GameCommand::setBuildingEnabled(building->id, !building->enabled));
 		break;
+	case UiAction::CallRocket:        // P09 Landing Pad popup: one call = one queued command = one batch
+		callRocketFromSelection();
+		break;
 	case UiAction::SelectOccupant:    // P05B dome popup: open the clicked occupant's popup
 		if (ui.getClickedOccupant() != INVALID_COLONIST)
 			ui.select(ui.getClickedOccupant());
@@ -537,6 +556,22 @@ void Game::handleUiAction(UiAction action)
 	case UiAction::None:
 		break;
 	}
+}
+
+const BuildingRecord* Game::selectedLandingPad() const
+{
+	const BuildingRecord* building = simulation.findBuilding(ui.getSelectedBuilding());
+	return building && building->type == BuildingType::LandingPad && building->isComplete() ? building : nullptr;
+}
+
+void Game::callRocketFromSelection()
+{
+	// Plan P09 item 1: the button and the L key (GDD shortcut) queue exactly one call per
+	// press; selecting the pad never calls it, and key repeats are ignored in onKeyDown.
+	if (const BuildingRecord* pad = selectedLandingPad())
+		queueCommand(GameCommand::callRocket(pad->id));
+	else
+		ui.showMessage("Select a completed Landing Pad, then press L (or its Call rocket button)");
 }
 
 ColonistId Game::getDebugColonist() const
@@ -639,6 +674,7 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 				ui.rotateGhost();
 		}
 		break;
+	case SDLK_l: callRocketFromSelection(); break;   // P09: GDD shortcut, Landing Pad selected
 	case SDLK_SPACE: togglePause(); break;
 	case SDLK_MINUS: case SDLK_KP_MINUS: setSpeedLevel(speed_level - 1); break;
 	case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setSpeedLevel(speed_level + 1); break;

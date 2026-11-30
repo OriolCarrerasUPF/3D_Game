@@ -1,6 +1,6 @@
 # ARKFALL: MVP Implementation Plan
 
-**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done) · **Status update:** 28 November 2026 (P07 done) · **Status update:** 29 November 2026 (P08 done)  
+**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done) · **Status update:** 28 November 2026 (P07 done) · **Status update:** 29 November 2026 (P08 done) · **Status update:** 30 November 2026 (P09 done)  
 **Project:** `repo_compartido/TJE_Framework`  
 **Status:** revised technical implementation plan based on the supplied design documents, theory references and inspected framework source. P01–P06 are implemented, including P05B (step reports in `steps_reports/`: [P03_navigation_report.md](steps_reports/P03_navigation_report.md), [P04_camera_ui_report.md](steps_reports/P04_camera_ui_report.md), [P05_production_report.md](steps_reports/P05_production_report.md), [P05B_base_layout_report.md](steps_reports/P05B_base_layout_report.md), [P06_survival_report.md](steps_reports/P06_survival_report.md)); the pre-P03 corrections of 24 November 2026 are recorded in [P02_asset_report.md](steps_reports/P02_asset_report.md). The base layout change of 27 November 2026 and the plan review of 24 November are summarised in the next two sections.
 
@@ -1345,6 +1345,8 @@ Construction payment occurs once at placement. Canceling the unplaced ghost is f
 **Covers:** MVP-12, MVP-13, MVP-14.  
 **Dependencies:** P08.
 
+**Status:** done (30 Nov 2026), see [P09_outcome_report.md](steps_reports/P09_outcome_report.md). Decisions made there: the batch size and the victory population are also `scenario.json` data (`rocketBatchSize`, `victoryPopulation`); a call needs a completed Exit Door, and arrivals land only on cells that can walk to its outer cell; after an outcome `tick()` does nothing and every command is refused with `game_over`.
+
 **Files:** `TJE_Framework/src/game/colony_simulation.h/.cpp`, `TJE_Framework/src/game/colony_ui.h/.cpp`, `TJE_Framework/src/game/colony_world.h/.cpp`, `TJE_Framework/src/game/scenario_loader.h/.cpp` (`arkPassengers`, `arrivalDefaultJob`), `TJE_Framework/data/arkfall/scenario.json`, `TJE_Framework/tests/outcome_tests.cpp`.
 
 **Changes:**
@@ -1420,7 +1422,7 @@ Do not copy example shader/picking signatures from the slides without checking c
 | **H4 — Complete gameplay MVP** | P09–P10 | Grow population, win, lose and restart through UI. |
 | **H5 — Academic delivery** | P11 | Sound, completeness, Release validation and distributable package. |
 
-**Status (29 Nov 2026):** H0, H1, H2 and H3 complete (P01–P08, including P05B); P09 next.
+**Status (30 Nov 2026):** H0, H1, H2 and H3 complete (P01–P08, including P05B); P09 done, so H4 needs only P10 (restart and the gameplay UI).
 
 **Critical path:** navigation → reservations/task interruption → survival/services → construction → complete economy → population/outcomes.
 

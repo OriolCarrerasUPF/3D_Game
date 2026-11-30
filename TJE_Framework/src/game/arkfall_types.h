@@ -207,7 +207,7 @@ struct Route
 // per frame, FIFO, before that frame's ticks (also while paused). AssignJob is the
 // P05 role order from the colonist popup; PlaceBuilding and PlaceCorridorStrip are the
 // P07 build orders (paid at placement); SetBuildingEnabled is the P08 on/off switch;
-// later steps add CallRocket (P09) and Restart (P10).
+// CallRocket is the P09 Landing Pad call; P10 adds Restart.
 // ---------------------------------------------------------------------------
 
 enum class CommandKind : std::uint8_t
@@ -221,7 +221,8 @@ enum class CommandKind : std::uint8_t
 	PlaceCorridorStrip,        // P07: pay and place a dragged 2-cell corridor strip (start, cursor, orientation, side)
 	SetInfiniteResources,      // dev tool (F1): construction is free and never refused for its cost
 	SetInfiniteNeeds,          // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
-	SetBuildingEnabled         // P08: switch a completed building with an operating cost on/off (building, flag)
+	SetBuildingEnabled,        // P08: switch a completed building with an operating cost on/off (building, flag)
+	CallRocket                 // P09: a completed, powered Landing Pad brings one batch of Ark passengers (building)
 };
 
 struct GameCommand
@@ -237,7 +238,7 @@ struct GameCommand
 	Cell cell_to;              // PlaceCorridorStrip: cell under the cursor (cell = drag start)
 	int side = 1;              // PlaceCorridorStrip: +1 / -1, side of the second lane
 	bool along_x = true;       // PlaceCorridorStrip: runs along X (lanes stacked in Z) or along Z (lanes side by side in X)
-	BuildingId building = INVALID_BUILDING; // SetBuildingEnabled
+	BuildingId building = INVALID_BUILDING; // SetBuildingEnabled, CallRocket
 
 	static GameCommand placeDebugObstacleAhead(ColonistId id)
 	{
@@ -308,6 +309,13 @@ struct GameCommand
 		command.flag = enabled;
 		return command;
 	}
+	static GameCommand callRocket(BuildingId landing_pad)
+	{
+		GameCommand command;
+		command.kind = CommandKind::CallRocket;
+		command.building = landing_pad;
+		return command;
+	}
 	static GameCommand assignJob(ColonistId id, Job new_job)
 	{
 		GameCommand command;
@@ -327,4 +335,17 @@ struct CommandResult
 	std::string detail;
 	Cell cell;                 // affected cell, when there is one
 	std::vector<BuildingId> buildings; // P07: blueprints created by a build order
+	std::vector<ColonistId> colonists; // P09: colonists that arrived with a rocket call
+};
+
+// ---------------------------------------------------------------------------
+// Outcome (plan P09, MVP-13/14). Victory: a completed Haven Beacon and at least the
+// scenario's victoryPopulation living colonists, in either order (population is never
+// consumed). Defeat: no living colonist on the surface. Either one stops the simulation.
+// ---------------------------------------------------------------------------
+enum class Outcome : std::uint8_t
+{
+	Playing,
+	Victory,
+	Defeat
 };

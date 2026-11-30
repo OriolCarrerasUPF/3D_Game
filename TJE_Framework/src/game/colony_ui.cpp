@@ -78,6 +78,8 @@ void ColonyUI::layout(float new_width, float new_height)
 	const UiButton jobs[] = { UiButton::JobEngineer, UiButton::JobMiner, UiButton::JobFarmer };
 	for (int i = 0; i < 3; ++i)
 		buttons[static_cast<int>(jobs[i])] = UiRect{ popup.x + 12.0f + i * (job_w + job_gap), job_y, job_w, job_button_height };
+	// P09 "Call rocket" along the bottom of the Landing Pad popup (a pad has no occupant rows).
+	buttons[static_cast<int>(UiButton::CallRocket)] = UiRect{ popup.x + 12.0f, job_y, popup.w - 24.0f, job_button_height };
 
 	const float panel_w = std::min(build_panel_width, width - 20.0f);
 	build_panel = UiRect{ (width - panel_w) * 0.5f, height - help_bar_height - build_panel_height - 8.0f, panel_w, build_panel_height };
@@ -100,6 +102,8 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 		return selected_colonist != INVALID_COLONIST;
 	if (button == UiButton::ToggleBuilding)
 		return isBuildingToggleAvailable();
+	if (button == UiButton::CallRocket)
+		return isRocketCallAvailable();
 	return static_cast<int>(button) < static_cast<int>(UiButton::Count);
 }
 
@@ -404,6 +408,7 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::JobMiner: return "Miner";
 	case UiButton::JobFarmer: return "Farmer";
 	case UiButton::ToggleBuilding: return "Switch off";
+	case UiButton::CallRocket: return "Call rocket (L)";
 	default: return "";
 	}
 }
@@ -422,6 +427,7 @@ UiAction ColonyUI::actionFor(UiButton button)
 	case UiButton::JobMiner: return UiAction::AssignMiner;
 	case UiButton::JobFarmer: return UiAction::AssignFarmer;
 	case UiButton::ToggleBuilding: return UiAction::ToggleBuilding;
+	case UiButton::CallRocket: return UiAction::CallRocket;
 	default: return UiAction::None;
 	}
 }

@@ -43,5 +43,9 @@
     {"type": "water_extractor", "origin": [40, 42], "quarterTurns": 0},
     {"type": "solar_panel", "origin": [40, 50], "quarterTurns": 0},
     {"type": "solar_panel", "origin": [46, 50], "quarterTurns": 0}
-  ]
+  ],
+  "arkPassengers": 0,
+  "arrivalDefaultJob": "engineer",
+  "rocketBatchSize": 10,
+  "victoryPopulation": 100
 }

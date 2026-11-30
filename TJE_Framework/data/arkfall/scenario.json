@@ -27,5 +27,9 @@
   ],
   "initialInventory": { "steel": 60, "components": 20, "vegetables": 20 },
   "cargoCapacity": 100,
-  "initialBuildings": []
+  "initialBuildings": [],
+  "arkPassengers": 188,
+  "arrivalDefaultJob": "engineer",
+  "rocketBatchSize": 10,
+  "victoryPopulation": 100
 }

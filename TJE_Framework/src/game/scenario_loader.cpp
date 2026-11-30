@@ -189,6 +189,20 @@ namespace
 		return true;
 	}
 
+	// P09: the Ark passengers and the outcome target (plan C8/C9.1).
+	bool parseArk(Reader& r, const Json& document, ScenarioDefinition& scenario)
+	{
+		static const std::map<std::string, Job> job_names{ { "engineer", Job::Engineer }, { "miner", Job::Miner }, { "farmer", Job::Farmer } };
+		return json_data::readInt(document["arkPassengers"], scenario.ark_passengers, 0, ScenarioLoader::max_passengers,
+				r.file, "/arkPassengers", r.error) &&
+			json_data::readEnum(document["arrivalDefaultJob"], job_names, scenario.arrival_default_job, r.file,
+				"/arrivalDefaultJob", r.error) &&
+			json_data::readInt(document["rocketBatchSize"], scenario.rocket_batch_size, 1, ScenarioLoader::max_passengers,
+				r.file, "/rocketBatchSize", r.error) &&
+			json_data::readInt(document["victoryPopulation"], scenario.victory_population, 1, ScenarioLoader::max_passengers,
+				r.file, "/victoryPopulation", r.error);
+	}
+
 	bool parseDebugRoute(Reader& r, const Json& value, ScenarioDefinition& scenario)
 	{
 		DebugRouteDefinition route;
@@ -344,13 +358,15 @@ ScenarioLoadResult ScenarioLoader::parse(const json_data::Json& document, const 
 
 	const bool ok =
 		r.keys(document, {"schemaVersion", "grid", "deposits", "staticBlockers", "initialColonists",
-			"initialInventory", "cargoCapacity", "initialBuildings"}, "", {"debugRoute"}) &&
+			"initialInventory", "cargoCapacity", "initialBuildings", "arkPassengers", "arrivalDefaultJob",
+			"rocketBatchSize", "victoryPopulation"}, "", {"debugRoute"}) &&
 		json_data::checkSchemaVersion(document, supported_schema_version, path, error) &&
 		parseGrid(r, document["grid"], scenario.grid) &&
 		parseDeposits(r, document["deposits"], scenario, ids) &&
 		parseBlockers(r, document["staticBlockers"], scenario, ids) &&
 		parseColonists(r, document["initialColonists"], scenario) &&
 		parseStartState(r, document, scenario) &&
+		parseArk(r, document, scenario) &&
 		(!document.contains("debugRoute") || parseDebugRoute(r, document["debugRoute"], scenario)) &&
 		validateLayout(r, scenario);
 

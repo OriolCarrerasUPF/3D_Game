@@ -25,5 +25,9 @@
       {"label": "airlock_chamber", "cell": [23, 31]},
       {"label": "corridor_end", "cell": [33, 31]}
     ]
-  }
+  },
+  "arkPassengers": 0,
+  "arrivalDefaultJob": "engineer",
+  "rocketBatchSize": 10,
+  "victoryPopulation": 100
 }

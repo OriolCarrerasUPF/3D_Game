@@ -5,7 +5,10 @@
 // scenario.json owns the logical map and the start state: grid, deposits, static
 // blockers, initial colonists, and from P05 the initial inventory, the temporary cargo
 // capacity and the initial (complete) buildings; plus an optional scripted debug route
-// (dev scenarios). Since P05B there is no predefined base: every cell starts outside
+// (dev scenarios). P09 adds the Ark: arkPassengers still aboard (deaths never refill
+// it), arrivalDefaultJob of rocket arrivals, rocketBatchSize per Landing Pad call (the
+// last call may bring fewer) and victoryPopulation (living colonists needed with a
+// completed Haven Beacon). Since P05B there is no predefined base: every cell starts outside
 // and the base is made of Exit Doors and corridors (initialBuildings, plan C5). It never
 // contains visuals; scene.json does, and validateSceneBlockers() checks that both
 // agree. Errors report file, JSON pointer and message; a scenario that fails validation
@@ -100,6 +103,11 @@ struct ScenarioDefinition
 	int cargo_capacity = 0;    // item capacity until the first Storage completes
 	std::vector<InitialBuildingDefinition> initial_buildings;
 	std::optional<DebugRouteDefinition> debug_route;
+	// P09 Ark and outcome (plan C8: 188 passengers, batches of 10, Engineers, 100 to win).
+	int ark_passengers = 0;              // still aboard; each call lands min(batch, passengers)
+	Job arrival_default_job = Job::Engineer;
+	int rocket_batch_size = 10;
+	int victory_population = 100;        // living colonists needed with a completed Haven Beacon
 };
 
 struct ScenarioLoadResult
@@ -115,6 +123,7 @@ public:
 	static constexpr int supported_schema_version = 1;
 	static constexpr int max_grid_size = 256;
 	static constexpr int max_item_amount = 100000;
+	static constexpr int max_passengers = 100000;
 
 	ScenarioLoadResult load(const std::filesystem::path& path) const;
 	// Parses an already loaded document; `path` only labels errors (used by tests).

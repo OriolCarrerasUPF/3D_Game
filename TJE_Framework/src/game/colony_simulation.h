@@ -41,6 +41,15 @@
 // demand disappear from the snapshot, and its progress is kept for when it is switched on.
 // This is how storage saturation and an all-or-nothing brownout are resolved.
 //
+// P09 (plan P09): CallRocket on a completed, powered Landing Pad lands one batch of Ark
+// passengers (min(rocketBatchSize, passengers aboard)) on the free outside cells around the
+// pad (its access cells first, then the nearest by BFS), each with a route to the outer
+// cell of a completed Exit Door; the passenger decrement and the spawn are one atomic step.
+// Arrivals get full needs, the scenario's arrivalDefaultJob and the next names of the pool.
+// The outcome is evaluated after every tick and every call: defeat when nobody is alive,
+// victory with a completed Haven Beacon and victoryPopulation living colonists (in either
+// order; nobody is consumed). After an outcome tick() does nothing and apply() refuses.
+//
 // Tick order (plan P06):
 //   1. utilities: one UtilitySnapshot read by everything below;
 //   2. every colonist: decay needs, mark deaths (releasing their slots);
@@ -48,7 +57,8 @@
 //      urgent need, choose a job or an idle spot, move, arrive;
 //   4. services (drinking, eating, suit refill), building production and construction
 //      progress (ID order); a building completed now becomes operational next tick.
-//   Commands are applied by Game before the ticks; outcomes arrive in P09.
+//   5. P09 outcome: defeat or victory stops the simulation.
+//   Commands are applied by Game before the ticks.
 //
 // Theory reuse (T13): state machine with explicit states and transitions (C6.1),
 // grid pathfinding and nearest-target search (BFS findNearest).
@@ -371,6 +381,25 @@ public:
 	static float needValue(const NeedValues& needs, NeedType need);
 	static const char* needLabel(NeedType need);   // "oxygen", "water", "food"
 
+	// ---- P09: Ark arrivals and the outcome ------------------------------------------
+	// Passengers still aboard the Ark (only rocket calls lower it; deaths never refill it).
+	int getArkPassengers() const { return ark_passengers; }
+	// Colonists the next call brings: min(rocketBatchSize, passengers aboard).
+	int nextRocketBatch() const;
+	// "" when this building is a Landing Pad that can be called now; otherwise why not
+	// (shown in the pad popup and on the L key). Free landing cells are checked by the call.
+	std::string rocketCallProblem(const BuildingRecord& pad) const;
+	// Where a batch of `count` would land (at most `count` cells): free outside cells around
+	// the pad, its access cells first, then the nearest ones by BFS from them, keeping only
+	// cells with a walking route to the outer cell of a completed Exit Door.
+	std::vector<Cell> arrivalCells(const BuildingRecord& pad, int count) const;
+	// True when any Haven Beacon is complete (half of the victory condition).
+	bool hasCompleteBeacon() const;
+	Outcome getOutcome() const { return outcome; }
+	bool isGameOver() const { return outcome != Outcome::Playing; }
+	double getOutcomeTime() const { return outcome_time; }
+	const std::string& getOutcomeDetail() const { return outcome_detail; }
+
 	// ---- Development tools (F1 / F2) -----------------------------------------------
 	// Infinite resources: build orders cost nothing and are never refused for their cost
 	// (the inventory is not touched). Infinite needs: living colonists keep every need at
@@ -472,6 +501,10 @@ private:
 	void updateConstruction(BuildingRecord& building, float dt);
 	CommandResult placeBuilding(BuildingType type, Cell origin, int quarter_turns);
 	CommandResult placeCorridorStrip(Cell start, Cell cursor, bool along_x, int side);
+	// P09: lands one batch at the pad (atomic: passengers and spawn together).
+	CommandResult callRocket(BuildingId pad_id);
+	// P09: defeat (nobody alive) or victory (Beacon complete and enough colonists); once set it stays.
+	void evaluateOutcome();
 	void recomputeCapacity();
 	void updateProduction(BuildingRecord& building, float dt);
 
@@ -484,6 +517,10 @@ private:
 	bool uses_cargo_capacity = true;
 	bool infinite_resources = false;   // dev tool (F1)
 	bool infinite_needs = false;       // dev tool (F2)
+	int ark_passengers = 0;            // P09: still aboard
+	Outcome outcome = Outcome::Playing;
+	double outcome_time = 0.0;         // simulation time when the outcome was reached
+	std::string outcome_detail;
 	BuildingId next_building_id = 1;
 	std::uint64_t work_revision = 0;
 	float plan_timer = 0.0f;           // time until the next work plan

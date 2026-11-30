@@ -25,6 +25,7 @@ namespace
 			"initialInventory": { "steel": 10 },
 			"cargoCapacity": 100,
 			"initialBuildings": [],
+			"arkPassengers": 0, "arrivalDefaultJob": "engineer", "rocketBatchSize": 10, "victoryPopulation": 100,
 			"debugRoute": { "colonistId": 1, "loop": true, "dwellSeconds": 0.5,
 				"stops": [ { "label": "mine", "cell": [5, 1] }, { "label": "store", "cell": [9, 9] } ] }
 		})");

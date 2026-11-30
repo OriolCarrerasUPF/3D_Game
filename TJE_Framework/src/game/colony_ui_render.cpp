@@ -9,6 +9,7 @@
 #include "graphics/shader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -146,7 +147,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		(hud.max_fps > 0 ? "/" + std::to_string(hud.max_fps) : std::string()) + " fps  |  " +
 		formatTime(hud.simulation_seconds) + "  " +
 		(hud.paused ? std::string("PAUSED") : "x" + std::to_string(hud.speed_level)) +
-		"  |  Colonists " + std::to_string(hud.colonists_alive);
+		"  |  Colonists " + std::to_string(hud.colonists_alive) + "  Ark " + std::to_string(simulation.getArkPassengers());
 	if (hud.has_door)
 		line += std::string("  |  Door ") + (hud.door_open ? "open" : "closed");
 	// P06 utilities (plan C7, MVP-08): power, water flow and indoor oxygen coverage.
@@ -209,6 +210,11 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		std::string label = button == UiButton::Pause && hud.paused ? "Resume" : ColonyUI::buttonLabel(button);
 		if (button == UiButton::ToggleBuilding && selected_building_record && !selected_building_record->enabled)
 			label = "Switch on";
+		// P09: the batch the call would bring is visible before activation (plan P09).
+		if (button == UiButton::CallRocket && simulation.nextRocketBatch() > 0)
+			label = "Call rocket (L): " + std::to_string(simulation.nextRocketBatch()) + " colonists";
+		else if (button == UiButton::CallRocket)
+			label = "No passengers left";
 		const float label_width = measureTextWidth(label, text_scale);
 		texts.push_back({ rect.x + (rect.w - label_width) * 0.5f, centeredTextY(rect, text_scale), label,
 			hot ? text_accent : text_white, text_scale });
@@ -219,7 +225,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		? "Click: place  Drag: corridor from the base  R: rotate / corridor direction  Shift+R: corridor side  Right-click/Esc: cancel  "
 		  "Blueprints are paid at placement and cannot be cancelled"
 		: "WASD pan  Q/E or middle-drag rotate  Wheel zoom  Click colonist/building  B build  "
-		  "Space/-/+ speed  Esc cancel  F3 debug";
+		  "L call rocket (Landing Pad)  Space/-/+ speed  Esc cancel  F3 debug";
 	texts.push_back({ 8.0f, centeredTextY(ui.getHelpBar(), small_text_scale),
 		fitText(help, width - 16.0f, small_text_scale), text_dim, small_text_scale });
 
@@ -402,6 +408,29 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				quads.add("ui_progress", UiRect{ x, y, bar_w * std::clamp(building->production_progress / recipe.seconds, 0.0f, 1.0f), 10.0f });
 				texts.push_back({ x + bar_w + 8.0f, y, std::to_string(building->cycles_completed) + " made", text_white, small_text_scale });
 				y += 18.0f;
+			}
+			if (building->type == BuildingType::LandingPad && building->isComplete())
+			{
+				// P09: the Ark and what the next call brings, before the player activates it.
+				const int batch = simulation.nextRocketBatch();
+				texts.push_back({ x, y, "Ark: " + std::to_string(simulation.getArkPassengers()) + " passengers aboard", text_white, text_scale });
+				y += 16.0f;
+				const std::string next = batch > 0
+					? "Next rocket: " + std::to_string(batch) + " colonists, arriving as " +
+						ColonyUI::jobName(simulation.getScenario().arrival_default_job) + "s around the pad"
+					: std::string("Every passenger has landed");
+				for (const std::string& line : wrapText(next, inner, small_text_scale, 2))
+				{
+					texts.push_back({ x, y, line, text_dim, small_text_scale });
+					y += 13.0f;
+				}
+				const std::string problem = simulation.rocketCallProblem(*building);
+				if (!problem.empty())
+					for (const std::string& line : wrapText("Cannot call: " + problem, inner, small_text_scale, 2))
+					{
+						texts.push_back({ x, y, line, text_bad, small_text_scale });
+						y += 13.0f;
+					}
 			}
 			if (def && def->storage_capacity > 0 && building->isComplete())
 			{
@@ -634,6 +663,37 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		const UiRect first_item = ui.getBuildItemRect(0);
 		texts.push_back({ panel.x + 12.0f, first_item.y + first_item.h + 8.0f, fitText(ghost, panel.w - 24.0f, small_text_scale),
 			ghost_color, small_text_scale });
+	}
+
+	// ---- P09 outcome panel -------------------------------------------------------------
+	// Victory or defeat stops the simulation; the panel stays while the camera, selection
+	// and popups keep working. Restart and Menu buttons arrive in P10.
+	if (simulation.isGameOver())
+	{
+		const bool victory = simulation.getOutcome() == Outcome::Victory;
+		const float panel_w = std::min(560.0f, width - 40.0f);
+		const UiRect panel{ (width - panel_w) * 0.5f, height * 0.5f - 90.0f, panel_w, 150.0f };
+		quads.add("ui_panel", panel);
+		const float title_scale = 4.0f;
+		const std::string title = victory ? "VICTORY" : "DEFEAT";
+		texts.push_back({ panel.x + (panel.w - measureTextWidth(title, title_scale)) * 0.5f, panel.y + 14.0f, title,
+			victory ? text_good : text_bad, title_scale });
+		float y = panel.y + 14.0f + glyph_height * title_scale + 14.0f;
+		std::string detail = simulation.getOutcomeDetail();
+		if (!detail.empty())
+			detail[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(detail[0])));
+		for (const std::string& line : wrapText(detail + ".", panel.w - 32.0f, text_scale, 2))
+		{
+			texts.push_back({ panel.x + 16.0f, y, line, text_white, text_scale });
+			y += 18.0f;
+		}
+		texts.push_back({ panel.x + 16.0f, y, fitText("Time " + formatTime(simulation.getOutcomeTime()) + "  |  Living colonists " +
+			std::to_string(simulation.countLiving()) + "  |  Ark " + std::to_string(simulation.getArkPassengers()) +
+			"  |  Haven Beacon " + (simulation.hasCompleteBeacon() ? "complete" : "not built"), panel.w - 32.0f, small_text_scale),
+			text_dim, small_text_scale });
+		y += 16.0f;
+		texts.push_back({ panel.x + 16.0f, y, fitText("The simulation has stopped. Close the window to quit (Restart and Menu arrive in P10).",
+			panel.w - 32.0f, small_text_scale), text_dim, small_text_scale });
 	}
 
 	// ---- toast message and debug lines --------------------------------------------

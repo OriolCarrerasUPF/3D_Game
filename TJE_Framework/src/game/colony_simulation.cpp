@@ -157,6 +157,10 @@ void ColonySimulation::reset()
 	plan_timer = 0.0f;
 	plan_dirty = true;
 	runnable_signature = 0;
+	ark_passengers = 0;
+	outcome = Outcome::Playing;
+	outcome_time = 0.0;
+	outcome_detail.clear();
 	initialized = false;
 }
 
@@ -183,14 +187,22 @@ bool ColonySimulation::initialize(const ScenarioDefinition& definition, const Ga
 		new_colonists.push_back(colonist);
 	}
 
-	// Display names: one unique name per colonist, handed out in stable ID order (C9.1).
+	// Display names: one unique name per colonist, handed out in stable ID order (C9.1). The
+	// pool must also cover every Ark passenger (P09), who take the next names when they land.
 	std::sort(new_colonists.begin(), new_colonists.end(),
 		[](const ColonistRecord& a, const ColonistRecord& b) { return a.id < b.id; });
 	const std::vector<std::string>& names = roles.getNames();
-	if (names.size() < new_colonists.size())
+	const std::size_t names_needed = new_colonists.size() + static_cast<std::size_t>(std::max(definition.ark_passengers, 0));
+	if (names.size() < names_needed)
 	{
 		error = "colonists.json: the name pool has " + std::to_string(names.size()) +
-			" names but the scenario starts with " + std::to_string(new_colonists.size()) + " colonists";
+			" names but the scenario needs " + std::to_string(names_needed) + " (" + std::to_string(new_colonists.size()) +
+			" colonists + " + std::to_string(definition.ark_passengers) + " Ark passengers)";
+		return false;
+	}
+	if (definition.ark_passengers > 0 && !roles.findRole(definition.arrival_default_job))
+	{
+		error = std::string("/arrivalDefaultJob: ") + roleName(definition.arrival_default_job) + " has no role definition in colonists.json";
 		return false;
 	}
 	for (std::size_t i = 0; i < new_colonists.size(); ++i)
@@ -289,6 +301,7 @@ bool ColonySimulation::initialize(const ScenarioDefinition& definition, const Ga
 		reset();
 		return false;
 	}
+	ark_passengers = scenario.ark_passengers;
 	initialized = true;
 	return true;
 }
@@ -434,7 +447,8 @@ std::string ColonySimulation::explainBlocker(BuildingStatus status, const std::s
 
 void ColonySimulation::tick(float dt)
 {
-	if (!initialized || !(dt > 0.0f))
+	// P09: after victory or defeat the colony is frozen (the UI stays responsive).
+	if (!initialized || !(dt > 0.0f) || outcome != Outcome::Playing)
 		return;
 	// 1. One utility snapshot for the whole tick (plan C7): buildings completed during
 	//    this tick become operational on the next one.
@@ -480,6 +494,8 @@ void ColonySimulation::tick(float dt)
 		if (!buildings[i].isComplete())
 			updateConstruction(buildings[i], dt);
 	simulation_time += dt;
+	// 5. P09 outcome: a completed Beacon or the last death ends the game.
+	evaluateOutcome();
 }
 
 bool ColonySimulation::planRoute(ColonistRecord& colonist, Cell goal)
@@ -869,6 +885,10 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 	};
 	if (!initialized)
 		return finish(false, "not_initialized", "the simulation has not started");
+	// P09: the colony is frozen after victory or defeat; nothing changes it any more.
+	if (outcome != Outcome::Playing)
+		return finish(false, "game_over", std::string(outcome == Outcome::Victory ? "Victory" : "Defeat") +
+			": the game is over (" + outcome_detail + ")");
 
 	switch (command.kind)
 	{
@@ -974,6 +994,8 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 		return placeBuilding(command.building_type, command.cell, command.quarter_turns);
 	case CommandKind::PlaceCorridorStrip:
 		return placeCorridorStrip(command.cell, command.cell_to, command.along_x, command.side);
+	case CommandKind::CallRocket:
+		return callRocket(command.building);
 	}
 	return finish(false, "unknown_command", "unknown command");
 }
@@ -3171,6 +3193,16 @@ void ColonySimulation::updateProduction(BuildingRecord& building, float dt)
 			text = "corridor (inside)";
 		else if (!shortage.empty())
 			text = shortage;
+		else if (building.type == BuildingType::LandingPad)
+		{
+			// P09: what the next call brings, or why it cannot be called.
+			const std::string problem = rocketCallProblem(building);
+			text = problem.empty() ? "rocket ready: the next call brings " + std::to_string(nextRocketBatch()) + " colonists (" +
+				std::to_string(ark_passengers) + " aboard the Ark)" : problem;
+		}
+		else if (building.type == BuildingType::HavenBeacon)
+			text = "guiding the Meridian: " + std::to_string(countLiving()) + "/" + std::to_string(scenario.victory_population) +
+				" living colonists needed to land it";
 		else if (def->power_output > 0.0f)
 			text = "generating " + formatFlow(def->power_output) + " power";
 		else if (def->water_output > 0.0f)
@@ -3226,4 +3258,214 @@ void ColonySimulation::updateProduction(BuildingRecord& building, float dt)
 		++building.cycles_completed;
 		++work_revision; // inventory changed: other jobs may have become eligible
 	}
+}
+
+// ---------------------------------------------------------------------------- arrivals and outcome (P09)
+
+int ColonySimulation::nextRocketBatch() const
+{
+	return std::max(0, std::min(scenario.rocket_batch_size, ark_passengers));
+}
+
+bool ColonySimulation::hasCompleteBeacon() const
+{
+	for (const BuildingRecord& building : buildings)
+		if (building.type == BuildingType::HavenBeacon && building.isComplete())
+			return true;
+	return false;
+}
+
+std::string ColonySimulation::rocketCallProblem(const BuildingRecord& pad) const
+{
+	// Plan P09 item 1: only a completed, powered Landing Pad can be called; the reason is
+	// shown before the player tries (pad popup, L key).
+	const std::string name = describeBuilding(pad.id);
+	if (outcome != Outcome::Playing)
+		return "the game is over";
+	if (pad.type != BuildingType::LandingPad)
+		return name + " is not a Landing Pad";
+	if (!pad.isComplete())
+		return name + " is still a blueprint";
+	if (!pad.enabled)
+		return name + " is switched off";
+	if (!pad.powered)
+		return "no power for " + name + " (" + powerShortage() + ")";
+	if (ark_passengers <= 0)
+		return "no passengers left aboard the Ark";
+	bool has_door = false;
+	for (const BuildingRecord& building : buildings)
+		has_door = has_door || (building.isComplete() && building.door_index.has_value());
+	if (!has_door)
+		return "build an Exit Door first: the new colonists need a way into the base";
+	return "";
+}
+
+std::vector<Cell> ColonySimulation::arrivalCells(const BuildingRecord& pad, int count) const
+{
+	// Plan P09 item 2. An arrival cell is outside the base (outside zone, no dome room),
+	// walkable, not part of any building footprint or door, and no living colonist stands
+	// there. Two breadth-first searches over the same steps colonists may take (canStep):
+	// 1) every outside cell that can walk to the outer cell of a completed Exit Door;
+	// 2) from the pad's access cells (in their order) outwards; the first free cells of 1)
+	//    in that order are taken. Neighbour order +X, -X, +Z, -Z keeps it deterministic.
+	std::vector<Cell> chosen;
+	const int width = grid.getWidth();
+	const int height = grid.getHeight();
+	if (count <= 0 || width <= 0 || height <= 0)
+		return chosen;
+	auto index = [width](Cell cell) { return cell.z * width + cell.x; };
+	auto outside = [this](Cell cell) {
+		return grid.isWalkable(cell) && grid.getZone(cell) == Zone::Outside && grid.getRoom(cell) == 0;
+	};
+	const Cell steps[] = { Cell{ 1, 0 }, Cell{ -1, 0 }, Cell{ 0, 1 }, Cell{ 0, -1 } };
+	auto flood = [&](std::vector<Cell> frontier, std::vector<std::uint8_t>& seen, std::vector<Cell>* order) {
+		for (std::size_t head = 0; head < frontier.size(); ++head)
+		{
+			const Cell cell = frontier[head];
+			if (order)
+				order->push_back(cell);
+			for (Cell step : steps)
+			{
+				const Cell next{ cell.x + step.x, cell.z + step.z };
+				if (!grid.inBounds(next) || seen[static_cast<std::size_t>(index(next))] || !outside(next) || !grid.canStep(cell, next))
+					continue;
+				seen[static_cast<std::size_t>(index(next))] = 1;
+				frontier.push_back(next);
+			}
+		}
+	};
+
+	std::vector<std::uint8_t> reaches_door(static_cast<std::size_t>(width * height), 0);
+	std::vector<Cell> door_cells;
+	for (const BuildingRecord& building : buildings)
+		if (building.isComplete() && building.door_index)
+			for (const DoorPortal& crossing : building.crossings)
+				if (outside(crossing.outside) && !reaches_door[static_cast<std::size_t>(index(crossing.outside))])
+				{
+					reaches_door[static_cast<std::size_t>(index(crossing.outside))] = 1;
+					door_cells.push_back(crossing.outside);
+				}
+	flood(door_cells, reaches_door, nullptr);
+
+	std::vector<std::uint8_t> seen(static_cast<std::size_t>(width * height), 0);
+	std::vector<Cell> sources;
+	for (Cell cell : pad.access_cells)
+		if (outside(cell) && !seen[static_cast<std::size_t>(index(cell))])
+		{
+			seen[static_cast<std::size_t>(index(cell))] = 1;
+			sources.push_back(cell);
+		}
+	std::vector<Cell> order;
+	flood(sources, seen, &order);
+
+	for (Cell cell : order)
+	{
+		if (static_cast<int>(chosen.size()) >= count)
+			break;
+		if (!reaches_door[static_cast<std::size_t>(index(cell))] || buildingAt(cell) || isPassageCell(cell) || isDoorCell(cell) ||
+			containsCell(chosen, cell))
+			continue;
+		bool taken = false;
+		for (const ColonistRecord& colonist : colonists)
+			taken = taken || (colonist.state != ColonistState::Dead && colonist.last_cell == cell);
+		if (!taken)
+			chosen.push_back(cell);
+	}
+	return chosen;
+}
+
+CommandResult ColonySimulation::callRocket(BuildingId pad_id)
+{
+	CommandResult result;
+	auto finish = [&result](bool accepted, const std::string& code, const std::string& detail) {
+		result.accepted = accepted;
+		result.code = code;
+		result.detail = detail;
+		return result;
+	};
+	const BuildingRecord* pad = findBuilding(pad_id);
+	if (!pad)
+		return finish(false, "unknown_building", "unknown building " + std::to_string(pad_id));
+	const std::string problem = rocketCallProblem(*pad);
+	if (!problem.empty())
+	{
+		std::string code = "no_exit_door";
+		if (pad->type != BuildingType::LandingPad)
+			code = "not_landing_pad";
+		else if (!pad->isComplete())
+			code = "not_complete";
+		else if (!pad->enabled)
+			code = "switched_off";
+		else if (!pad->powered)
+			code = "no_power";
+		else if (ark_passengers <= 0)
+			code = "no_passengers";
+		return finish(false, code, "Rocket not called: " + problem);
+	}
+
+	// Plan P09 items 2-4: choose every landing cell first, then commit the passenger
+	// decrement and the whole batch together (nothing changes if there is no room).
+	const int batch = nextRocketBatch();
+	const std::vector<Cell> cells = arrivalCells(*pad, batch);
+	if (static_cast<int>(cells.size()) < batch)
+		return finish(false, "no_room", "Rocket not called: only " + std::to_string(cells.size()) + " free cells around " +
+			describeBuilding(pad_id) + " lead to an Exit Door, " + std::to_string(batch) + " are needed");
+	const ColonistRoleDefinition* role = definitions.colonists.findRole(scenario.arrival_default_job);
+	const std::vector<std::string>& names = definitions.colonists.getNames();
+	if (!role || names.size() < colonists.size() + static_cast<std::size_t>(batch))
+		return finish(false, "no_role", "Rocket not called: no role or names left for the arrivals"); // initialize() prevents this
+
+	ColonistId next_id = INVALID_COLONIST;
+	for (const ColonistRecord& colonist : colonists)
+		next_id = std::max(next_id, colonist.id);
+	std::string arrived;
+	for (Cell cell : cells)
+	{
+		ColonistRecord colonist;
+		colonist.id = ++next_id;
+		colonist.name = names[colonists.size()];   // the next names of the pool, in ID order
+		colonist.job = scenario.arrival_default_job;
+		colonist.needs = NeedValues();              // full needs (plan P09 item 4)
+		colonist.move_speed = role->move_speed;
+		colonist.last_cell = cell;
+		colonist.work_cell = cell;
+		colonist.position = grid.cellCenter(cell);
+		colonist.previous_position = colonist.position;
+		colonist.status = "arrived by rocket at " + describeBuilding(pad_id);
+		colonists.push_back(colonist);
+		result.colonists.push_back(colonist.id);
+		arrived += (arrived.empty() ? "" : ", ") + colonist.name;
+	}
+	ark_passengers -= batch;
+	result.cell = cells.front();
+	plan_dirty = true;     // more workers: plan again at once
+	++work_revision;
+	evaluateOutcome();     // population-first victory may happen right now
+	return finish(true, "ok", "Rocket landed at " + describeBuilding(pad_id) + ": " + std::to_string(batch) + " " +
+		roleName(scenario.arrival_default_job) + (batch == 1 ? "" : "s") + " arrived (" + arrived + "); " +
+		std::to_string(ark_passengers) + " passengers left aboard the Ark");
+}
+
+void ColonySimulation::evaluateOutcome()
+{
+	// Plan P09 items 6-8 (MVP-13/14). Both victory conditions are checked every time, so the
+	// Beacon-first and population-first orders both win; the colonists are never consumed.
+	if (outcome != Outcome::Playing)
+		return;
+	const int living = countLiving();
+	if (living == 0)
+	{
+		outcome = Outcome::Defeat;
+		outcome_detail = "everyone on the surface is dead; nobody is left to guide the Meridian down";
+	}
+	else if (hasCompleteBeacon() && living >= scenario.victory_population)
+	{
+		outcome = Outcome::Victory;
+		outcome_detail = "the Haven Beacon guides the Meridian down to " + std::to_string(living) + " living colonists";
+	}
+	else
+		return;
+	outcome_time = simulation_time;
+	for (ColonistRecord& colonist : colonists)
+		colonist.previous_position = colonist.position;   // nothing moves any more: no interpolation
 }

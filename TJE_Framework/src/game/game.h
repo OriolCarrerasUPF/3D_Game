@@ -110,6 +110,9 @@ private:
 	void setSpeedLevel(int level);
 	void togglePause();
 	ColonistId getDebugColonist() const;
+	// P09: the selected building when it is a completed Landing Pad (popup button, L key).
+	const BuildingRecord* selectedLandingPad() const;
+	void callRocketFromSelection();
 	HudInfo makeHudInfo() const;
 
 	std::vector<GameCommand> command_queue;
@@ -129,6 +132,8 @@ private:
 	bool ghost_valid = false;
 	std::string ghost_status;
 	// P07 corridor drag: press on the ground, drag, release to place the strip.
+	// P09: the outcome is announced once (console + message) when the simulation reaches it.
+	bool outcome_announced = false;
 	bool corridor_dragging = false;
 	bool corridor_release_pending = false;
 	Cell corridor_drag_start;

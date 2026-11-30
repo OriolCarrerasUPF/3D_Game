@@ -46,7 +46,8 @@ enum class UiAction : std::uint8_t
 	SelectOccupant,   // P05B dome popup: a row of the occupant list (getClickedOccupant)
 	SelectBuildTab,   // P07 build panel: ColonyUI already switched the tab
 	SelectBuildItem,  // P07 build panel: ColonyUI already selected the item
-	ToggleBuilding    // P08 building popup: switch the selected building on/off (Game queues SetBuildingEnabled)
+	ToggleBuilding,   // P08 building popup: switch the selected building on/off (Game queues SetBuildingEnabled)
+	CallRocket        // P09 Landing Pad popup: call the rocket (Game queues GameCommand::callRocket)
 };
 
 // One entry of the P07 build panel (Game fills them from buildings.json).
@@ -80,6 +81,7 @@ enum class UiButton : std::uint8_t
 	Pause, SlowDown, SpeedUp, Build, Overlay, ClosePopup,
 	JobEngineer, JobMiner, JobFarmer,   // colonist popup only
 	ToggleBuilding,                     // P08 building popup, only for buildings with an operating cost
+	CallRocket,                         // P09 building popup, only for a completed Landing Pad
 	Count, None
 };
 
@@ -107,7 +109,7 @@ public:
 	// Selection (IDs only; the popup reads the record from the simulation). A colonist and
 	// a building are never selected at the same time.
 	void select(ColonistId id) { selected_colonist = id; selected_building = INVALID_BUILDING; selected_deposit = no_deposit; occupants.clear(); }
-	void selectBuilding(BuildingId id) { selected_building = id; selected_colonist = INVALID_COLONIST; selected_deposit = no_deposit; building_toggle = false; }
+	void selectBuilding(BuildingId id) { selected_building = id; selected_colonist = INVALID_COLONIST; selected_deposit = no_deposit; building_toggle = false; rocket_call = false; }
 	// A resource deposit (index into the scenario deposits) opens its information popup.
 	static constexpr int no_deposit = -1;
 	void selectDeposit(int index) { selected_deposit = index; selected_colonist = INVALID_COLONIST; selected_building = INVALID_BUILDING; occupants.clear(); }
@@ -129,6 +131,11 @@ public:
 	// On/Off button in the popup's title row is shown only then.
 	void setBuildingToggleAvailable(bool available) { building_toggle = available; }
 	bool isBuildingToggleAvailable() const { return building_toggle && selected_building != INVALID_BUILDING; }
+	// P09: Game says every frame whether the selected building is a completed Landing Pad; the
+	// "Call rocket" button along the bottom of the popup is shown only then. Whether the call
+	// can succeed (power, passengers, Exit Door) is the simulation's answer to the command.
+	void setRocketCallAvailable(bool available) { rocket_call = available; }
+	bool isRocketCallAvailable() const { return rocket_call && selected_building != INVALID_BUILDING; }
 	ColonistId getSelectedColonist() const { return selected_colonist; }
 	BuildingId getSelectedBuilding() const { return selected_building; }
 
@@ -226,6 +233,7 @@ private:
 	ColonistId clicked_occupant = INVALID_COLONIST;
 	bool build_mode = false;
 	bool building_toggle = false;
+	bool rocket_call = false;
 	int ghost_quarter_turns = 0;
 	int corridor_side = 1;
 	std::vector<BuildMenuItem> build_items;
