@@ -134,6 +134,9 @@ public:
 
 	//loader
 	static Mesh* Get(const char* filename);
+	// P11: deletes every cached mesh (GL buffers included) once; call before the GL context
+	// is destroyed. Pointers obtained from Get() are invalid afterwards.
+	static void ReleaseAll();
 	void registerMesh(std::string name);
 
 	//create help meshes

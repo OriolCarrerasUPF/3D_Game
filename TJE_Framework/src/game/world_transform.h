@@ -34,4 +34,9 @@ namespace world_transform
 
 	// Direction a +Z-forward model faces after rotating by yaw.
 	Vector3 directionFromYaw(float yaw_radians);
+
+	// P11 frustum rejection: world axis-aligned box of the local box [local_min, local_max]
+	// after `model` (the eight corners transformed, then their min/max).
+	void transformBounds(const Matrix44& model, const Vector3& local_min, const Vector3& local_max,
+		Vector3& out_min, Vector3& out_max);
 }

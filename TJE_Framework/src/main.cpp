@@ -14,12 +14,58 @@
 #include "framework/camera.h"
 #include "framework/utils.h"
 #include "framework/input.h"
+#include "framework/audio.h"
+#include "graphics/shader.h"
+#include "graphics/texture.h"
 #include "game/game.h"
 
 #include <iostream> //to output
 #include <exception>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
+
+// P11 packaging: the game reads every file through relative "data/..." paths. When it is
+// started from another folder (a shortcut, a double click on the build output), use the
+// folder of the executable, or the nearest parent folder that holds data/arkfall.
+static void findDataFolder()
+{
+	namespace fs = std::filesystem;
+	const fs::path marker = fs::path("data") / "arkfall" / "assets.json";
+	std::error_code ec;
+	if (fs::exists(marker, ec))
+		return;
+	char* base = SDL_GetBasePath();
+	if (!base)
+		return;
+	fs::path folder = fs::path(base);
+	SDL_free(base);
+	for (int level = 0; level < 5 && !folder.empty(); ++level)
+	{
+		if (fs::exists(folder / marker, ec))
+		{
+			fs::current_path(folder, ec);
+			if (!ec)
+				std::cout << " * Data folder: " << folder.string() << std::endl;
+			return;
+		}
+		const fs::path parent = folder.parent_path();
+		if (parent == folder)
+			break;
+		folder = parent;
+	}
+	std::cerr << "Could not find data/arkfall next to the executable; run it from the game folder." << std::endl;
+}
+
+// P11 resource lifetime: every framework cache is emptied while the GL context still
+// exists, then audio is closed. Safe to call when nothing was loaded.
+static void releaseResourceCaches()
+{
+	Mesh::ReleaseAll();
+	Texture::ReleaseAll();
+	Shader::ReleaseAll();
+	Audio::Destroy();
+}
 
 // *********************************
 //create a window using SDL
@@ -244,7 +290,8 @@ int main(int argc, char** argv)
 
 	//create the game window (WINDOW_WIDTH and WINDOW_HEIGHT are two macros defined in includes.h)
 	SDL_GLContext context = nullptr;
-	SDL_Window* window = createWindow("TJE", (int)size.x, (int)size.y, context, fullscreen);
+	findDataFolder();
+	SDL_Window* window = createWindow("ARKFALL", (int)size.x, (int)size.y, context, fullscreen);
 	if (!window)
 	{
 		SDL_Quit();
@@ -254,6 +301,10 @@ int main(int argc, char** argv)
 	SDL_GetWindowSize(window, &window_width, &window_height);
 
 	Input::init(window);
+
+	// P11: sound is optional. Without an audio device the game runs silently.
+	if (!Audio::Init())
+		std::cerr << "Audio unavailable (no device or driver): the game runs without sound." << std::endl;
 
 	int exit_code = EXIT_SUCCESS;
 	try
@@ -268,6 +319,7 @@ int main(int argc, char** argv)
 		exit_code = EXIT_FAILURE;
 	}
 
+	releaseResourceCaches();
 	SDL_GL_DeleteContext(context);
 	SDL_DestroyWindow(window);
 	SDL_Quit();

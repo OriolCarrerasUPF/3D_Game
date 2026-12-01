@@ -1,6 +1,7 @@
 #include "texture.h"
 
 #include <iostream> //to output
+#include <algorithm>
 #include <cmath>
 #include <cassert>
 
@@ -736,4 +737,17 @@ void Image::flipY()
 bool isPowerOfTwo(int n)
 {
 	return (n & (n - 1)) == 0;
+}
+
+// P11 resource lifetime: the cache owns its textures; a texture registered under several
+// names is deleted once.
+void Texture::ReleaseAll()
+{
+	std::vector<Texture*> unique;
+	for (auto& entry : sTexturesLoaded)
+		if (entry.second && std::find(unique.begin(), unique.end(), entry.second) == unique.end())
+			unique.push_back(entry.second);
+	sTexturesLoaded.clear();
+	for (Texture* texture : unique)
+		delete texture;
 }

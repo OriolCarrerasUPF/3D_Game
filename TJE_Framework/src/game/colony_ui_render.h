@@ -35,6 +35,9 @@ struct HudInfo
 	bool ghost_valid = false;
 	std::string ghost_status;
 	int max_fps = 0; // FPS cap shown next to fps; 0 = uncapped
+	// P11 frustum rejection of the last frame (debug overlay).
+	std::size_t drawn_views = 0;
+	std::size_t culled_views = 0;
 };
 
 class ColonyUIRenderer

@@ -143,6 +143,13 @@ else()
     target_link_libraries(${PROJECT_NAME} PUBLIC "${DIR_LIBS}/bass/linux/${CMAKE_SYSTEM_PROCESSOR}/libbass.so")
 endif()
 
+# P11: bass.dll next to the executable, so the build output also starts by double click
+# (the game finds data/ by itself, see findDataFolder in main.cpp).
+if (WIN32)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DIR_ROOT}/bass.dll" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+endif()
+
 # Properties
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD_REQUIRED ON)
@@ -191,3 +198,37 @@ endif()
 
 # Run from the framework root so the shipped data/arkfall files are validated too.
 add_test(NAME arkfall_tests COMMAND arkfall_tests WORKING_DIRECTORY ${DIR_ROOT})
+
+# ---------------------------------------------------------------------------
+# P11 headless profiler: simulation cost per tick at 12, 100 and 200 colonists.
+#   cmake --build build --config Release --target arkfall_profile
+#   (run from TJE_Framework/)  build/Release/arkfall_profile 120
+# ---------------------------------------------------------------------------
+add_executable(arkfall_profile ${DIR_ROOT}/tools/profile/arkfall_profile.cpp ${ARKFALL_HEADLESS_SOURCES})
+target_include_directories(arkfall_profile PRIVATE ${DIR_SOURCES} $<TARGET_PROPERTY:SDL2,INTERFACE_INCLUDE_DIRECTORIES>)
+add_dependencies(arkfall_profile sdl_headers_copy)
+target_link_libraries(arkfall_profile PRIVATE nlohmann_json::nlohmann_json libglew_static OpenGL::GL)
+set_target_properties(arkfall_profile PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON FOLDER "Tests"
+    VS_DEBUGGER_WORKING_DIRECTORY "${DIR_ROOT}")
+if (APPLE)
+    target_link_libraries(arkfall_profile PRIVATE ${cocoa_lib})
+endif()
+
+# ---------------------------------------------------------------------------
+# P11 Release package (plan P11 item 8): the executable, its runtime DLLs, the game data,
+# the licences and the instructions, in one folder that runs anywhere.
+#   cmake --build build --config Release --target TJE_Framework
+#   cmake --install build --config Release --prefix dist/ARKFALL
+# or tools/package_release.ps1, which does both and zips the folder.
+# ---------------------------------------------------------------------------
+install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION .)
+if (WIN32)
+    install(FILES "${DIR_ROOT}/bass.dll" "$<TARGET_FILE:SDL2>" DESTINATION .)
+    # The Visual C++ runtime, for machines without Visual Studio.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    include(InstallRequiredSystemLibraries)
+endif()
+install(DIRECTORY "${DIR_ROOT}/data/arkfall" "${DIR_ROOT}/data/shaders" "${DIR_ROOT}/data/textures" "${DIR_ROOT}/data/audio"
+    DESTINATION data PATTERN "*.mbin" EXCLUDE)
+install(FILES "${DIR_ROOT}/PLAY.txt" DESTINATION .)
+install(FILES "${DIR_LIBS}/sdl2/LICENSE.txt" DESTINATION licenses RENAME SDL2_LICENSE.txt)

@@ -3275,6 +3275,29 @@ bool ColonySimulation::hasCompleteBeacon() const
 	return false;
 }
 
+ObjectiveProgress ColonySimulation::objectiveProgress() const
+{
+	ObjectiveProgress progress;
+	progress.living = countLiving();
+	progress.population_needed = scenario.victory_population;
+	progress.aurite = inventory.get(ResourceType::Aurite);
+	if (const BuildingDefinition* def = findDefinition(BuildingType::HavenBeacon))
+	{
+		progress.aurite_needed = def->cost[ResourceType::Aurite];
+		for (const BuildingRecord& building : buildings)
+		{
+			if (building.type != BuildingType::HavenBeacon)
+				continue;
+			progress.beacon_placed = true;
+			progress.beacon_complete = progress.beacon_complete || building.isComplete();
+			const float fraction = building.isComplete() ? 1.0f
+				: def->construction_seconds > 0.0f ? std::clamp(building.construction_progress / def->construction_seconds, 0.0f, 1.0f) : 0.0f;
+			progress.beacon_fraction = std::max(progress.beacon_fraction, fraction);
+		}
+	}
+	return progress;
+}
+
 std::string ColonySimulation::rocketCallProblem(const BuildingRecord& pad) const
 {
 	// Plan P09 item 1: only a completed, powered Landing Pad can be called; the reason is

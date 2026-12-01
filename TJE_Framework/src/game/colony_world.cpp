@@ -70,8 +70,35 @@ EntityMesh::EntityMesh(Mesh* mesh, const Material& material, Shader* instanced_s
 {
 }
 
+bool EntityMesh::isOutsideFrustum(Camera* camera)
+{
+	if (!mesh || !camera || instance_models.empty())
+		return false;
+	if (bounds_dirty)
+	{
+		for (std::size_t i = 0; i < instance_models.size(); ++i)
+		{
+			Vector3 lo, hi;
+			world_transform::transformBounds(instance_models[i], mesh->aabb_min, mesh->aabb_max, lo, hi);
+			if (i == 0)
+			{
+				bounds_min = lo;
+				bounds_max = hi;
+				continue;
+			}
+			bounds_min.set(std::min(bounds_min.x, lo.x), std::min(bounds_min.y, lo.y), std::min(bounds_min.z, lo.z));
+			bounds_max.set(std::max(bounds_max.x, hi.x), std::max(bounds_max.y, hi.y), std::max(bounds_max.z, hi.z));
+		}
+		bounds_dirty = false;
+	}
+	const Vector3 center = (bounds_min + bounds_max) * 0.5f;
+	const Vector3 half = (bounds_max - bounds_min) * 0.5f;
+	return camera->testBoxInFrustum(center, half) == CLIP_OUTSIDE;
+}
+
 void EntityMesh::refreshEntityModel()
 {
+	bounds_dirty = true;
 	// A single instance is drawn through Entity::model so parenting keeps working.
 	if (instance_models.size() == 1)
 		model = instance_models.front();
@@ -100,6 +127,7 @@ void EntityMesh::setInstance(std::size_t index, const Matrix44& instance_transfo
 	if (index >= instance_models.size())
 		return;
 	instance_models[index] = world_transform::composeAssetThenInstance(asset_transform, instance_transform);
+	bounds_dirty = true;
 	if (instance_models.size() == 1)
 		model = instance_models.front();
 }
@@ -1014,13 +1042,26 @@ void ColonyWorld::renderOverlay(Camera* camera)
 
 void ColonyWorld::render(Camera* camera)
 {
+	// P11 frustum rejection: a view whose box around all its instances is fully outside the
+	// frustum is skipped. The terrain group covers the whole map and is always drawn.
+	culled_views = 0;
+	drawn_views = 0;
+	auto draw = [&](EntityMesh& view) {
+		if (view.isOutsideFrustum(camera))
+		{
+			++culled_views;
+			return;
+		}
+		++drawn_views;
+		view.render(camera);
+	};
 	for (const std::unique_ptr<EntityMesh>& view : static_views)
-		view->render(camera);
+		draw(*view);
 	for (auto& [key, group] : dynamic_groups)
 	{
 		(void)key;
 		if (group.view)
-			group.view->render(camera);
+			draw(*group.view);
 	}
 	renderOverlay(camera);
 }

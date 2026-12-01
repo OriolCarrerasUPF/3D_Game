@@ -1,6 +1,7 @@
 #include "colony_ui.h"
 
 #include <algorithm>
+#include <initializer_list>
 
 namespace
 {
@@ -19,6 +20,17 @@ namespace
 	constexpr float build_row_height = 22.0f;
 	constexpr float build_item_height = 40.0f;
 	constexpr float build_gap = 6.0f;
+	// P10 screens.
+	constexpr float objectives_width = 270.0f;
+	constexpr float objectives_height = 74.0f;
+	constexpr float menu_panel_width = 360.0f;
+	constexpr float menu_panel_height = 360.0f;
+	constexpr float menu_button_height = 34.0f;
+	constexpr float menu_button_gap = 10.0f;
+	constexpr float help_panel_width = 780.0f;
+	constexpr float help_panel_height = 480.0f;
+	constexpr float outcome_panel_width = 560.0f;
+	constexpr float outcome_panel_height = 200.0f;
 
 	float buttonWidth(UiButton button)
 	{
@@ -83,6 +95,43 @@ void ColonyUI::layout(float new_width, float new_height)
 
 	const float panel_w = std::min(build_panel_width, width - 20.0f);
 	build_panel = UiRect{ (width - panel_w) * 0.5f, height - help_bar_height - build_panel_height - 8.0f, panel_w, build_panel_height };
+
+	// P10 objectives box under the resource bar, on the left (the popup is on the right).
+	objectives_panel = UiRect{ 10.0f, top_bar_height + resource_bar_height + 10.0f, std::min(objectives_width, width * 0.4f), objectives_height };
+
+	// P10 title and pause menus share one centred panel; buttons are stacked in it.
+	const float menu_w = std::min(menu_panel_width, width - 40.0f);
+	const float menu_h = std::min(menu_panel_height, height - 40.0f);
+	menu_panel = UiRect{ (width - menu_w) * 0.5f, (height - menu_h) * 0.5f, menu_w, menu_h };
+	const float menu_button_w = std::min(240.0f, menu_w - 40.0f);
+	auto stack = [&](std::initializer_list<UiButton> list, float first_y) {
+		float button_y = first_y;
+		for (UiButton button : list)
+		{
+			buttons[static_cast<int>(button)] = UiRect{ menu_panel.x + (menu_w - menu_button_w) * 0.5f, button_y, menu_button_w, menu_button_height };
+			button_y += menu_button_height + menu_button_gap;
+		}
+	};
+	stack({ UiButton::MenuStart, UiButton::MenuHelp, UiButton::MenuQuit }, menu_panel.y + std::min(150.0f, menu_h * 0.42f));
+	stack({ UiButton::PauseResume, UiButton::PauseHelp, UiButton::PauseRestart, UiButton::PauseMainMenu, UiButton::PauseQuit },
+		menu_panel.y + std::min(64.0f, menu_h * 0.18f));
+
+	// P10 help screen with a Back button at the bottom.
+	const float help_w = std::min(help_panel_width, width - 40.0f);
+	const float help_h = std::min(help_panel_height, height - 40.0f);
+	help_panel = UiRect{ (width - help_w) * 0.5f, (height - help_h) * 0.5f, help_w, help_h };
+	buttons[static_cast<int>(UiButton::HelpBack)] =
+		UiRect{ help_panel.x + (help_w - 160.0f) * 0.5f, help_panel.y + help_h - menu_button_height - 14.0f, 160.0f, menu_button_height };
+
+	// P09 outcome panel, P10 Restart / Main menu buttons along its bottom.
+	const float outcome_w = std::min(outcome_panel_width, width - 40.0f);
+	outcome_panel = UiRect{ (width - outcome_w) * 0.5f, height * 0.5f - outcome_panel_height * 0.5f, outcome_w, outcome_panel_height };
+	const float outcome_button_w = std::min(180.0f, (outcome_w - 48.0f) * 0.5f);
+	const float outcome_button_y = outcome_panel.y + outcome_panel_height - menu_button_height - 14.0f;
+	buttons[static_cast<int>(UiButton::OutcomeRestart)] =
+		UiRect{ outcome_panel.x + outcome_w * 0.5f - outcome_button_w - 8.0f, outcome_button_y, outcome_button_w, menu_button_height };
+	buttons[static_cast<int>(UiButton::OutcomeMenu)] =
+		UiRect{ outcome_panel.x + outcome_w * 0.5f + 8.0f, outcome_button_y, outcome_button_w, menu_button_height };
 }
 
 const UiRect& ColonyUI::getButtonRect(UiButton button) const
@@ -96,6 +145,23 @@ const UiRect& ColonyUI::getButtonRect(UiButton button) const
 
 bool ColonyUI::isButtonVisible(UiButton button) const
 {
+	switch (button)
+	{
+	case UiButton::MenuStart: case UiButton::MenuHelp: case UiButton::MenuQuit:
+		return screen == UiScreen::Title;
+	case UiButton::PauseResume: case UiButton::PauseHelp: case UiButton::PauseRestart:
+	case UiButton::PauseMainMenu: case UiButton::PauseQuit:
+		return isPauseMenuOpen();
+	case UiButton::HelpBack:
+		return screen == UiScreen::Help;
+	case UiButton::OutcomeRestart: case UiButton::OutcomeMenu:
+		return isOutcomeVisible() && !pause_menu;
+	default:
+		break;
+	}
+	// The HUD buttons are hidden behind the title, help and pause screens.
+	if (isModal())
+		return false;
 	if (button == UiButton::ClosePopup)
 		return isPopupVisible();
 	if (button == UiButton::JobEngineer || button == UiButton::JobMiner || button == UiButton::JobFarmer)
@@ -133,6 +199,8 @@ UiRect ColonyUI::getOccupantRowRect(int row) const
 
 int ColonyUI::occupantRowAt(float x, float y) const
 {
+	if (isModal())
+		return -1;
 	for (int row = 0; row < getVisibleOccupantRows(); ++row)
 		if (getOccupantRowRect(row).contains(x, y))
 			return row;
@@ -212,7 +280,7 @@ const BuildMenuItem* ColonyUI::getSelectedBuildItem() const
 
 int ColonyUI::buildTabAt(float x, float y) const
 {
-	if (!build_mode)
+	if (!build_mode || isModal())
 		return -1;
 	for (int tab = 0; tab < build_tab_count; ++tab)
 		if (getBuildTabRect(tab).contains(x, y))
@@ -222,7 +290,7 @@ int ColonyUI::buildTabAt(float x, float y) const
 
 int ColonyUI::buildItemAt(float x, float y) const
 {
-	if (!build_mode)
+	if (!build_mode || isModal())
 		return -1;
 	const std::vector<int> visible = getVisibleBuildItems();
 	for (std::size_t slot = 0; slot < visible.size(); ++slot)
@@ -233,7 +301,11 @@ int ColonyUI::buildItemAt(float x, float y) const
 
 bool ColonyUI::isPointerOverUi(float x, float y) const
 {
+	// Modal screens cover the whole window.
+	if (isModal())
+		return true;
 	return top_bar.contains(x, y) || resource_bar.contains(x, y) || help_bar.contains(x, y) ||
+		objectives_panel.contains(x, y) || (isOutcomeVisible() && outcome_panel.contains(x, y)) ||
 		(isPopupVisible() && popup.contains(x, y)) ||
 		(build_mode && build_panel.contains(x, y));
 }
@@ -346,6 +418,18 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 				setBuildMode(!build_mode);
 			else if (result.action == UiAction::CloseSelection)
 				clearSelection();
+			else if (result.action == UiAction::StartGame)
+				screen = UiScreen::Playing;
+			else if (result.action == UiAction::ShowHelp)
+			{
+				// Back returns to the title or to the pause menu (still open underneath).
+				help_return = screen == UiScreen::Title ? UiScreen::Title : UiScreen::Playing;
+				screen = UiScreen::Help;
+			}
+			else if (result.action == UiAction::CloseHelp)
+				screen = help_return;
+			else if (result.action == UiAction::ResumeGame)
+				pause_menu = false;
 		}
 		return result;
 	case Capture::Panel:
@@ -367,8 +451,56 @@ void ColonyUI::setBuildMode(bool enabled)
 		ghost_quarter_turns = 0;
 }
 
+void ColonyUI::showTitle()
+{
+	resetForRestart();
+	screen = UiScreen::Title;
+}
+
+void ColonyUI::openPauseMenu()
+{
+	if (screen != UiScreen::Playing)
+		return;
+	setBuildMode(false);
+	pause_menu = true;
+	capture = Capture::None;
+	pressed = UiButton::None;
+}
+
+void ColonyUI::resetForRestart()
+{
+	clearSelection();
+	setBuildMode(false);
+	pause_menu = false;
+	outcome_visible = false;
+	screen = UiScreen::Playing;
+	building_toggle = false;
+	rocket_call = false;
+	corridor_side = 1;
+	capture = Capture::None;
+	pressed = UiButton::None;
+	hovered = UiButton::None;
+	pressed_row = pressed_tab = pressed_item = -1;
+	hovered_row = hovered_tab = hovered_item = -1;
+	clicked_occupant = INVALID_COLONIST;
+	message.clear();
+	message_seconds = 0.0f;
+}
+
 ColonyUI::CancelResult ColonyUI::cancel()
 {
+	if (screen == UiScreen::Help)
+	{
+		screen = help_return;
+		return CancelResult::Help;
+	}
+	if (screen == UiScreen::Title)
+		return CancelResult::Nothing;
+	if (pause_menu)
+	{
+		pause_menu = false;
+		return CancelResult::PauseMenu;
+	}
 	if (build_mode)
 	{
 		setBuildMode(false);
@@ -409,6 +541,17 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::JobFarmer: return "Farmer";
 	case UiButton::ToggleBuilding: return "Switch off";
 	case UiButton::CallRocket: return "Call rocket (L)";
+	case UiButton::MenuStart: return "Start";
+	case UiButton::MenuHelp: return "Help";
+	case UiButton::MenuQuit: return "Quit";
+	case UiButton::PauseResume: return "Resume";
+	case UiButton::PauseHelp: return "Help";
+	case UiButton::PauseRestart: return "Restart";
+	case UiButton::PauseMainMenu: return "Main menu";
+	case UiButton::PauseQuit: return "Quit";
+	case UiButton::HelpBack: return "Back";
+	case UiButton::OutcomeRestart: return "Restart";
+	case UiButton::OutcomeMenu: return "Main menu";
 	default: return "";
 	}
 }
@@ -428,6 +571,17 @@ UiAction ColonyUI::actionFor(UiButton button)
 	case UiButton::JobFarmer: return UiAction::AssignFarmer;
 	case UiButton::ToggleBuilding: return UiAction::ToggleBuilding;
 	case UiButton::CallRocket: return UiAction::CallRocket;
+	case UiButton::MenuStart: return UiAction::StartGame;
+	case UiButton::MenuHelp: return UiAction::ShowHelp;
+	case UiButton::PauseHelp: return UiAction::ShowHelp;
+	case UiButton::HelpBack: return UiAction::CloseHelp;
+	case UiButton::PauseResume: return UiAction::ResumeGame;
+	case UiButton::PauseRestart: return UiAction::RestartGame;
+	case UiButton::OutcomeRestart: return UiAction::RestartGame;
+	case UiButton::PauseMainMenu: return UiAction::OpenMainMenu;
+	case UiButton::OutcomeMenu: return UiAction::OpenMainMenu;
+	case UiButton::MenuQuit: return UiAction::QuitGame;
+	case UiButton::PauseQuit: return UiAction::QuitGame;
 	default: return UiAction::None;
 	}
 }
@@ -483,7 +637,7 @@ const std::vector<std::string>& ColonyUI::requiredMaterialIds()
 {
 	static const std::vector<std::string> ids{
 		// HUD
-		"ui_panel", "ui_button", "ui_button_hover", "ui_button_active", "ui_bar_back",
+		"ui_panel", "ui_dim", "ui_button", "ui_button_hover", "ui_button_active", "ui_bar_back",
 		"ui_need_hunger", "ui_need_thirst", "ui_need_oxygen",
 		// World markers drawn by ColonyWorld
 		"ui_selection", "ui_ghost_valid", "ui_ghost_invalid", "ui_progress", "ui_access", "ui_blueprint",

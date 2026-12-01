@@ -3,6 +3,7 @@
 #include "graphics/shader.h"
 #include "graphics/mesh.h"
 #include "framework/input.h"
+#include "framework/audio.h"
 #include "colony_ui_render.h"
 #include "scene_parser.h"
 #include "scenario_loader.h"
@@ -50,6 +51,8 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	if (window_width <= 0 || window_height <= 0)
 		throw std::runtime_error("Cannot start the game with an empty window size.");
 
+	// P11 loading feedback: a few frames tell the player what is being loaded.
+	showLoading("Loading data...");
 	AssetCatalogLoadResult catalog_result = asset_catalog.load(
 		"data/arkfall/assets.json", "data/arkfall/materials.json");
 	if (!catalog_result)
@@ -107,16 +110,19 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 		referenced_assets.insert(piece);
 
 	// Validate all authored JSON and references before creating any OpenGL assets.
+	showLoading("Loading models and shaders...");
 	AssetCatalogLoadResult resource_result = asset_catalog.loadReferencedAssets(referenced_assets);
 	if (!resource_result)
 		throw std::runtime_error(resource_result.error->describe());
 
+	showLoading("Preparing the colony...");
 	DataLoadError scene_build_error;
 	if (!colony_world.buildStaticViews(scene_result, scene_build_error))
 		throw std::runtime_error(scene_build_error.describe());
 
 	std::string simulation_error;
-	if (!simulation.initialize(scenario_result.scenario, definitions, simulation_error))
+	start_scenario = scenario_result.scenario;   // P10: Restart starts this again
+	if (!simulation.initialize(start_scenario, definitions, simulation_error))
 		throw std::runtime_error(scenario_path + ": " + simulation_error);
 	colony_world.syncVisuals(simulation, 0.0f);
 	std::cout << " + Scenario " << scenario_path << ": " << simulation.getColonists().size() << " colonists, "
@@ -139,6 +145,8 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	SDL_ShowCursor(SDL_ENABLE);
 	SDL_SetRelativeMouseMode(SDL_FALSE);
 	instance = this;
+	// P10: the game opens on the title screen (Start, Help, Quit); the world is drawn behind it.
+	ui.showTitle();
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
@@ -261,21 +269,38 @@ void Game::update(double seconds_elapsed)
 {
 	const float real_dt = static_cast<float>(seconds_elapsed);
 
-	// 1. UI hover, then the camera on real time (also while paused).
+	// 1. UI hover, then the camera on real time (also while paused). The title, help and
+	//    pause screens (P10) are modal: no camera movement, world clicks or build ghost.
 	ui.handlePointer(PointerEvent{ PointerType::Move, PointerButton::None, Input::mouse_position.x, Input::mouse_position.y });
-	updateCamera(real_dt);
+	const bool modal = ui.isModal();
+	if (!modal)
+		updateCamera(real_dt);
 
 	// 2. World clicks are resolved with this frame's camera matrices.
-	processWorldClick();
-	updatePlacementGhost();
+	if (!modal)
+	{
+		processWorldClick();
+		updatePlacementGhost();
+	}
+	else
+	{
+		pending_world_click = false;
+		corridor_dragging = corridor_release_pending = false;
+		ghost_visible = false;
+		colony_world.setPlacementPreview(PlacementPreview());
+	}
 
 	// 3. Player/debug commands, once per frame, before the ticks (plan C4).
 	applyQueuedCommands();
 
-	// 4. Gameplay advances only in fixed steps.
-	const int steps = simulation_clock.advance(seconds_elapsed);
-	for (int i = 0; i < steps; ++i)
-		fixedUpdate(simulation_clock.getStepSeconds());
+	// 4. Gameplay advances only in fixed steps, and only while playing (not on the title,
+	//    help or pause screens; the accumulator keeps its fraction of a step).
+	if (!modal)
+	{
+		const int steps = simulation_clock.advance(seconds_elapsed);
+		for (int i = 0; i < steps; ++i)
+			fixedUpdate(simulation_clock.getStepSeconds());
+	}
 
 	// P09: victory or defeat stops the simulation; the camera, selection and popups keep
 	// working. Build mode closes, because no order is accepted any more.
@@ -287,6 +312,14 @@ void Game::update(double seconds_elapsed)
 		ui.setBuildMode(false);
 		corridor_dragging = corridor_release_pending = false;
 		ui.showMessage(victory ? "Victory! The Meridian can land." : "Defeat: the colony is lost.", 8.0f);
+		playSound(victory ? "victory" : "defeat");
+	}
+	// P11: a short sound when a colonist dies (not on the final defeat, which has its own).
+	{
+		const int living = simulation.countLiving();
+		if (last_living >= 0 && living < last_living && !simulation.isGameOver())
+			playSound("death");
+		last_living = living;
 	}
 
 	// 5. Views follow the simulation once per frame, interpolated between fixed steps.
@@ -308,6 +341,8 @@ void Game::update(double seconds_elapsed)
 	// P09: the Call rocket button is offered on a completed Landing Pad (the reason a call is
 	// refused is shown in the popup and in the command result).
 	ui.setRocketCallAvailable(selectedLandingPad() != nullptr);
+	// P10: the outcome panel (with Restart and Main menu) shows once the game is over.
+	ui.setOutcomeVisible(simulation.isGameOver());
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
 	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
@@ -334,6 +369,8 @@ void Game::processWorldClick()
 			ui.showMessage("Select a building in the build panel");
 		else if (!isCorridorSelected() && ghost_visible)
 			queueCommand(GameCommand::placeBuilding(item->type, ghost_origin, ui.getGhostQuarterTurns()));
+		else if (!isCorridorSelected())
+			ui.showMessage("Point at the ground to place the " + item->label);   // P10: never a silent refusal
 		return;
 	}
 	// The nearest hit wins; a colonist standing in front of a building or a deposit is
@@ -475,6 +512,13 @@ void Game::applyQueuedCommands()
 		const CommandResult result = simulation.apply(command);
 		ui.showMessage(result.detail);
 		std::cout << (result.accepted ? " + " : " - ") << result.detail << std::endl;
+		// P11 action sounds: refused orders, blueprints placed, a rocket landing.
+		if (!result.accepted)
+			playSound("refused");
+		else if (command.kind == CommandKind::PlaceBuilding || command.kind == CommandKind::PlaceCorridorStrip)
+			playSound("build");
+		else if (command.kind == CommandKind::CallRocket)
+			playSound("rocket");
 	}
 }
 
@@ -503,13 +547,57 @@ void Game::cancelCurrent(bool from_escape)
 		ui.showMessage("Corridor cancelled");
 		return;
 	}
+	// Then the innermost open thing (help, pause menu, build mode, popup). Escape with
+	// nothing open opens the pause menu (P10); a right click never does.
 	const ColonyUI::CancelResult result = ui.cancel();
-	if (result == ColonyUI::CancelResult::Nothing && from_escape)
-		ui.showMessage("Nothing to cancel. Close the window to quit (the menu arrives in P10).");
+	if (result == ColonyUI::CancelResult::Nothing && from_escape && ui.getScreen() == UiScreen::Playing)
+		ui.openPauseMenu();
+}
+
+void Game::restartGame()
+{
+	// Plan P10 items 7-8: everything that belongs to one play session is reset together.
+	// Queued orders and pointer state belong to the old session and are dropped.
+	command_queue.clear();
+	pending_world_click = false;
+	world_press_active = false;
+	middle_dragging = false;
+	pending_zoom_notches = 0.0f;
+	corridor_dragging = corridor_release_pending = false;
+	ghost_visible = false;
+	ghost_valid = false;
+	ghost_status.clear();
+	outcome_announced = false;
+	last_living = -1;
+	// Timing: accumulator, step count, pause and speed.
+	simulation_clock.reset();
+	speed_level = 1;
+	resume_speed_level = 1;
+	setSpeedLevel(1);
+	// UI: selection, build mode, menus, outcome panel and message.
+	ui.resetForRestart();
+	// Views of the old colonists and buildings; the static scene and every loaded mesh,
+	// shader and material stay (no reload).
+	colony_world.clearSimulationViews();
+	colony_world.setSelectedColonist(INVALID_COLONIST);
+	colony_world.setSelectedBuilding(INVALID_BUILDING);
+	colony_world.setSelectedDeposit(ColonyUI::no_deposit);
+	colony_world.setPlacementPreview(PlacementPreview());
+	// The simulation from the same scenario: colonists, reservations, routes, inventory,
+	// buildings, the Ark, dev tools and the outcome all start again.
+	std::string error;
+	if (!simulation.initialize(start_scenario, definitions, error))
+		throw std::runtime_error("restart: " + error);   // the same data loaded at startup
+	colony_world.syncVisuals(simulation, 0.0f);
+	frameInitialView();
+	std::cout << " + Restart: " << simulation.getColonists().size() << " colonists, "
+		<< simulation.getBuildings().size() << " buildings" << std::endl;
 }
 
 void Game::handleUiAction(UiAction action)
 {
+	if (action != UiAction::None)
+		playSound("ui_click");
 	switch (action)
 	{
 	case UiAction::TogglePause: togglePause(); break;
@@ -532,6 +620,25 @@ void Game::handleUiAction(UiAction action)
 		break;
 	case UiAction::CallRocket:        // P09 Landing Pad popup: one call = one queued command = one batch
 		callRocketFromSelection();
+		break;
+	// P10 screens and menus (ColonyUI already switched its screen where it owns it).
+	case UiAction::StartGame:
+		ui.showMessage("Build an Exit Door, power and life support before the suits run out. Help: Esc > Help", 6.0f);
+		break;
+	case UiAction::RestartGame:
+		restartGame();
+		ui.showMessage("Restarted");
+		break;
+	case UiAction::OpenMainMenu:
+		restartGame();
+		ui.showTitle();
+		break;
+	case UiAction::QuitGame:
+		must_exit = true;
+		break;
+	case UiAction::ShowHelp:
+	case UiAction::CloseHelp:
+	case UiAction::ResumeGame:
 		break;
 	case UiAction::SelectOccupant:    // P05B dome popup: open the clicked occupant's popup
 		if (ui.getClickedOccupant() != INVALID_COLONIST)
@@ -571,7 +678,39 @@ void Game::callRocketFromSelection()
 	if (const BuildingRecord* pad = selectedLandingPad())
 		queueCommand(GameCommand::callRocket(pad->id));
 	else
+	{
 		ui.showMessage("Select a completed Landing Pad, then press L (or its Call rocket button)");
+		playSound("refused");
+	}
+}
+
+void Game::playSound(const char* name)
+{
+	// Silent when there is no audio device or the file is missing (plan P11 item 7).
+	Audio::Play(std::string("data/audio/") + name + ".wav", 0.6f);
+}
+
+void Game::showLoading(const std::string& step)
+{
+	// Drawn before the first real frame, while the data and models load (plan P11 item 6).
+	int drawable_width = window_width, drawable_height = window_height;
+	SDL_GL_GetDrawableSize(window, &drawable_width, &drawable_height);
+	glViewport(0, 0, std::max(drawable_width, 1), std::max(drawable_height, 1));
+	glClearColor(0.05f, 0.04f, 0.05f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	// drawText reads the window size through Game::instance, which is set only once the
+	// game has loaded; point it here for these frames and restore it.
+	Game* previous = instance;
+	instance = this;
+	const float title_scale = 5.0f, text_scale = 2.0f;
+	const std::string title = "ARKFALL";
+	drawText((window_width - measureTextWidth(title, title_scale)) * 0.5f, window_height * 0.5f - 60.0f, title,
+		Vector3(1.0f, 0.72f, 0.35f), title_scale);
+	drawText((window_width - measureTextWidth(step, text_scale)) * 0.5f, window_height * 0.5f + 10.0f, step,
+		Vector3(0.85f, 0.87f, 0.9f), text_scale);
+	instance = previous;
+	SDL_GL_SwapWindow(window);
+	SDL_PumpEvents();
 }
 
 ColonistId Game::getDebugColonist() const
@@ -596,6 +735,8 @@ HudInfo Game::makeHudInfo() const
 	hud.door_open = hud.has_door && simulation.getGrid().isDoorOpen(0);
 	hud.fps = fps;
 	hud.max_fps = max_fps;
+	hud.drawn_views = colony_world.getDrawnViewCount();
+	hud.culled_views = colony_world.getCulledViewCount();
 	hud.debug_overlay = colony_world.isDebugOverlayVisible();
 	hud.edge_scroll = edge_scroll_enabled;
 	hud.navigation_revision = simulation.getGrid().getRevision();
@@ -659,9 +800,22 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 {
 	if (event.repeat)
 		return; // toggles react once per press
+	// P10: on the title, help and pause screens only Escape works (back / resume); Enter
+	// starts the game from the title.
+	if (ui.isModal())
+	{
+		if (event.keysym.sym == SDLK_ESCAPE)
+			cancelCurrent(true);
+		else if (ui.getScreen() == UiScreen::Title && (event.keysym.sym == SDLK_RETURN || event.keysym.sym == SDLK_KP_ENTER))
+		{
+			ui.resetForRestart();
+			handleUiAction(UiAction::StartGame);
+		}
+		return;
+	}
 	switch (event.keysym.sym)
 	{
-	case SDLK_ESCAPE: cancelCurrent(true); break; // cancel/close; never quits (P10 adds the menu)
+	case SDLK_ESCAPE: cancelCurrent(true); break; // cancel/close; with nothing open: pause menu (P10)
 	case SDLK_b: ui.setBuildMode(!ui.isBuildMode()); break;
 	case SDLK_r:
 		if (ui.isBuildMode())
@@ -681,15 +835,19 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 		// P03 navigation debug keys (the GDD controls leave F3-F8 free); gameplay
 		// changes go through the command queue like any player order.
 		// Development tools: F1 infinite resources (free building), F2 needs always at 100.
+		// P11: the dev tools and the P03 navigation debug keys exist only in Debug builds,
+		// so a Release game is won or lost without them.
+	case SDLK_F3: handleUiAction(UiAction::ToggleOverlay); break;
+#ifndef NDEBUG
 	case SDLK_F1: queueCommand(GameCommand::setInfiniteResources(!simulation.hasInfiniteResources())); break;
 	case SDLK_F2: queueCommand(GameCommand::setInfiniteNeeds(!simulation.hasInfiniteNeeds())); break;
-	case SDLK_F3: handleUiAction(UiAction::ToggleOverlay); break;
 	case SDLK_F4: queueCommand(GameCommand::placeDebugObstacleAhead(getDebugColonist())); break;
 	case SDLK_F6: queueCommand(GameCommand::clearDebugObstacles()); break;
 	case SDLK_F7:
 		if (simulation.getGrid().getDoorCount() > 0)
 			queueCommand(GameCommand::setDoorOpen(0, !simulation.getGrid().isDoorOpen(0)));
 		break;
+#endif
 	case SDLK_F8:
 		edge_scroll_enabled = !edge_scroll_enabled;
 		ui.showMessage(edge_scroll_enabled ? "Edge scrolling on" : "Edge scrolling off");

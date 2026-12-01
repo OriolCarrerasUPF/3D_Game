@@ -1,6 +1,7 @@
 #include "audio.h"
 
 std::map<std::string, Audio*> Audio::sAudiosLoaded;
+bool Audio::s_initialized = false;
 
 Audio::Audio()
 {
@@ -9,7 +10,9 @@ Audio::Audio()
 
 Audio::~Audio()
 {
-	BASS_SampleFree(sample);
+	if (sample && s_initialized)
+		BASS_SampleFree(sample);
+	sample = 0;
 }
 
 // Use "BASS_SAMPLE_LOOP" in flags to play audio as a loop
@@ -31,41 +34,55 @@ HCHANNEL Audio::play(float volume)
 {
 	// Store sample channel in handler
 	HCHANNEL channel = BASS_SampleGetChannel(sample, 0);
+	if (!channel)
+		return 0;
 
 	// Change channel volume
 	BASS_ChannelSetAttribute(channel, BASS_ATTRIB_VOL, volume);
 
 	// Play channel
-	BASS_ChannelPlay(channel, true);
+	if (!BASS_ChannelPlay(channel, true))
+		return 0;
 
 	return channel;
 }
 
 bool Audio::Init()
 {
-	if (BASS_Init(-1, 44100, 0, 0, NULL) == false) {
-		// Error with sound device
-		return false;
-	}
-
-	return true;
+	if (s_initialized)
+		return true;
+	// No device, no driver or a device already in use: the game runs without sound.
+	s_initialized = BASS_Init(-1, 44100, 0, 0, NULL) != FALSE;
+	return s_initialized;
 }
 
 void Audio::Destroy()
 {
-	BASS_Free();
+	// Free the samples while BASS is still running, then close it.
+	for (auto& entry : sAudiosLoaded)
+		delete entry.second;   // nullptr entries (missing files) are fine to delete
+	sAudiosLoaded.clear();
+	if (s_initialized)
+		BASS_Free();
+	s_initialized = false;
 }
 
 Audio* Audio::Get(const std::string& filename, uint8_t flags)
 {
+	if (!s_initialized)
+		return nullptr;
+
 	std::map<std::string, Audio*>::iterator it = sAudiosLoaded.find(filename);
 	if (it != sAudiosLoaded.end())
 		return it->second;
 
 	Audio* audio = new Audio();
 	if (!audio->load(filename, flags))
-		return nullptr;
-
+	{
+		std::cerr << "Audio: could not load '" << filename << "' (BASS error " << BASS_ErrorGetCode() << ")" << std::endl;
+		delete audio;
+		audio = nullptr;   // remembered: not searched again
+	}
 	sAudiosLoaded[filename] = audio;
 
 	return audio;
@@ -92,6 +109,8 @@ HCHANNEL Audio::Play3D(const std::string& filename, Vector3 pos, float volume)
 	}
 
 	HCHANNEL channel = audio->play(volume);
+	if (!channel)
+		return 0;
 
 	// Set audio position in space
 	BASS_3DVECTOR bass_position = { pos.x, pos.y, pos.z };
@@ -105,11 +124,13 @@ HCHANNEL Audio::Play3D(const std::string& filename, Vector3 pos, float volume)
 
 bool Audio::ChangeVolume(HCHANNEL channel, float volume)
 {
-	return BASS_ChannelSetAttribute(channel, BASS_ATTRIB_VOL, volume) == BASS_OK;
+	return s_initialized && channel && BASS_ChannelSetAttribute(channel, BASS_ATTRIB_VOL, volume) != FALSE;
 }
 
 void Audio::UpdateListener3D(Vector3 position, Vector3 front, Vector3 up)
 {
+	if (!s_initialized)
+		return;
 	BASS_3DVECTOR b_pos(position.x, position.y, position.z);
 	BASS_3DVECTOR b_front(front.x, front.y, front.z);
 	BASS_3DVECTOR b_top(up.x, up.y, up.z);
@@ -122,5 +143,5 @@ void Audio::UpdateListener3D(Vector3 position, Vector3 front, Vector3 up)
 
 bool Audio::Stop(HCHANNEL channel)
 {
-	return BASS_ChannelStop(channel) == BASS_OK;
+	return s_initialized && channel && BASS_ChannelStop(channel) != FALSE;
 }

@@ -1,6 +1,6 @@
 # ARKFALL: MVP Implementation Plan
 
-**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done) · **Status update:** 28 November 2026 (P07 done) · **Status update:** 29 November 2026 (P08 done) · **Status update:** 30 November 2026 (P09 done)  
+**Planning date:** 8 November 2026 · **Last review:** 24 November 2026 (before P04) · **Status update:** 25 November 2026 (P05 done) · **Base layout change:** 27 November 2026 (domes joined by corridors, new step P05B) · **Status update:** 27 November 2026 (P06 done) · **Status update:** 28 November 2026 (P07 done) · **Status update:** 29 November 2026 (P08 done) · **Status update:** 30 November 2026 (P09 done) · **Status update:** 1 December 2026 (P10 done) · **Status update:** 1 December 2026 (P11 implemented; Windows Release build, package and play-through pending)  
 **Project:** `repo_compartido/TJE_Framework`  
 **Status:** revised technical implementation plan based on the supplied design documents, theory references and inspected framework source. P01–P06 are implemented, including P05B (step reports in `steps_reports/`: [P03_navigation_report.md](steps_reports/P03_navigation_report.md), [P04_camera_ui_report.md](steps_reports/P04_camera_ui_report.md), [P05_production_report.md](steps_reports/P05_production_report.md), [P05B_base_layout_report.md](steps_reports/P05B_base_layout_report.md), [P06_survival_report.md](steps_reports/P06_survival_report.md)); the pre-P03 corrections of 24 November 2026 are recorded in [P02_asset_report.md](steps_reports/P02_asset_report.md). The base layout change of 27 November 2026 and the plan review of 24 November are summarised in the next two sections.
 
@@ -1369,6 +1369,8 @@ Retain total passenger accounting: initial 12 plus 188 aboard, with deaths never
 **Covers:** MVP-03, MVP-06, MVP-15; delivery completeness foundation.  
 **Dependencies:** P09.
 
+**Status:** done (1 Dec 2026), see [P10_ui_restart_report.md](steps_reports/P10_ui_restart_report.md). Decisions made there: the title, help and pause screens are modal (no camera, world clicks or simulation steps behind them); the outcome panel is not modal, so the frozen colony can still be inspected; Restart re-initialises the simulation from the scenario kept at startup and never reloads assets; the colony numbers moved from the top bar to the resource bar and a new objectives box tracks the Beacon, its Aurite and the population.
+
 **Files:** `TJE_Framework/src/game/colony_ui.h/.cpp`, `TJE_Framework/src/game/game.h/.cpp`, `TJE_Framework/src/game/colony_simulation.h/.cpp`, `TJE_Framework/src/game/colony_world.h/.cpp`.
 
 **Changes:**
@@ -1390,6 +1392,8 @@ Render 3D first, then UI quads and text. `drawText` changes GL depth/culling sta
 
 **Covers:** all requirements; academic delivery gate.  
 **Dependencies:** P10.
+
+**Status:** implemented (1 Dec 2026), see [P11_delivery_report.md](steps_reports/P11_delivery_report.md); still to do by the team on Windows: Debug and Release play-throughs, `tools/package_release.ps1` and the package test on another machine (items 2 and 9). Decisions made there: the dev tools (F1/F2) join the P03 debug keys as Debug-only; the action sounds are synthesised by `tools/generate_sounds.py`; frustum rejection works per view (the box around all instances of an asset/material group); no extra batching, because the simulation costs well under 1 ms per tick at 200 colonists and the render cost must first be measured in the game.
 
 **Files:** `TJE_Framework/tests/*`, `TJE_Framework/CMakeLists.txt`, `TJE_Framework/README.md`, `TJE_Framework/src/framework/audio.cpp`, `TJE_Framework/data/audio/`; rendering changes only where profiling justifies them.
 
@@ -1422,7 +1426,7 @@ Do not copy example shader/picking signatures from the slides without checking c
 | **H4 — Complete gameplay MVP** | P09–P10 | Grow population, win, lose and restart through UI. |
 | **H5 — Academic delivery** | P11 | Sound, completeness, Release validation and distributable package. |
 
-**Status (30 Nov 2026):** H0, H1, H2 and H3 complete (P01–P08, including P05B); P09 done, so H4 needs only P10 (restart and the gameplay UI).
+**Status (1 Dec 2026):** H0–H4 complete (P01–P10, including P05B): the gameplay MVP can be won, lost and restarted through the UI. H5 (P11): the code, tests, audio, profiler and package rules are in place; the Windows Release play-through and the package test on another machine remain.
 
 **Critical path:** navigation → reservations/task interruption → survival/services → construction → complete economy → population/outcomes.
 

@@ -1,5 +1,7 @@
 #include "world_transform.h"
 
+#include <algorithm>
+
 #include <cmath>
 
 namespace world_transform
@@ -43,5 +45,24 @@ namespace world_transform
 	Vector3 directionFromYaw(float yaw_radians)
 	{
 		return Vector3(-std::sin(yaw_radians), 0.0f, std::cos(yaw_radians));
+	}
+
+	void transformBounds(const Matrix44& model, const Vector3& local_min, const Vector3& local_max,
+		Vector3& out_min, Vector3& out_max)
+	{
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const Vector3 local((corner & 1) ? local_max.x : local_min.x, (corner & 2) ? local_max.y : local_min.y,
+				(corner & 4) ? local_max.z : local_min.z);
+			const Vector3 world = model * local;
+			if (corner == 0)
+			{
+				out_min = world;
+				out_max = world;
+				continue;
+			}
+			out_min.set(std::min(out_min.x, world.x), std::min(out_min.y, world.y), std::min(out_min.z, world.z));
+			out_max.set(std::max(out_max.x, world.x), std::max(out_max.y, world.y), std::max(out_max.z, world.z));
+		}
 	}
 }

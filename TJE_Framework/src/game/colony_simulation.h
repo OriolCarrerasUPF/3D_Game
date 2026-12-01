@@ -242,6 +242,19 @@ struct PlacementResult
 	ResourceAmounts cost;  // P07: paid when the blueprint is placed
 };
 
+// P10 objective progress (plan P10 item 4): the two victory conditions and the Aurite the
+// Haven Beacon costs, for the HUD's objectives box.
+struct ObjectiveProgress
+{
+	bool beacon_placed = false;     // a Beacon blueprint or building exists (its Aurite is paid)
+	bool beacon_complete = false;
+	float beacon_fraction = 0.0f;   // construction progress of the most advanced Beacon (0..1)
+	int aurite = 0;                 // in storage
+	int aurite_needed = 0;          // the Beacon's Aurite cost (buildings.json)
+	int living = 0;
+	int population_needed = 0;      // scenario victoryPopulation
+};
+
 // P07 corridor drag (plan P07 item 11): every dragged cell with its own validation, in
 // placement order (row by row from the start of the drag). Valid cells are checked as if
 // the earlier valid cells were already planned, so the strip grows from the network.
@@ -395,6 +408,8 @@ public:
 	std::vector<Cell> arrivalCells(const BuildingRecord& pad, int count) const;
 	// True when any Haven Beacon is complete (half of the victory condition).
 	bool hasCompleteBeacon() const;
+	// P10: progress towards both victory conditions (HUD objectives box).
+	ObjectiveProgress objectiveProgress() const;
 	Outcome getOutcome() const { return outcome; }
 	bool isGameOver() const { return outcome != Outcome::Playing; }
 	double getOutcomeTime() const { return outcome_time; }

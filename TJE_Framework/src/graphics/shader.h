@@ -111,6 +111,9 @@ public:
 
 	static Shader* Get(const char* vsf, const char* psf = NULL, const char* macros = NULL);
 	static void ReloadAll();
+	// P11: deletes every cached shader once and clears Shader::current; call before the GL
+	// context is destroyed.
+	static void ReleaseAll();
 	static std::map<std::string, Shader*> s_Shaders;
 
 	const std::string& getVSName() { return vs_filename; }

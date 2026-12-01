@@ -112,6 +112,22 @@ namespace
 	{
 		return rect.y + (rect.h - glyph_height * scale) * 0.5f;
 	}
+
+	// P10: buttons of the title, help and pause screens and of the outcome panel, drawn in
+	// the screen pass above the HUD.
+	bool isScreenButton(UiButton button)
+	{
+		switch (button)
+		{
+		case UiButton::MenuStart: case UiButton::MenuHelp: case UiButton::MenuQuit:
+		case UiButton::PauseResume: case UiButton::PauseHelp: case UiButton::PauseRestart:
+		case UiButton::PauseMainMenu: case UiButton::PauseQuit: case UiButton::HelpBack:
+		case UiButton::OutcomeRestart: case UiButton::OutcomeMenu:
+			return true;
+		default:
+			return false;
+		}
+	}
 }
 
 ColonyUIRenderer::ColonyUIRenderer(const AssetCatalog& assets)
@@ -138,7 +154,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	quads.add("ui_panel", ui.getResourceBar());
 	quads.add("ui_panel", ui.getHelpBar());
 
-	// Top bar: debug resource/status line (inventory arrives in P05).
+	// Top bar: time, speed, door and dev tools; the colony numbers are in the resource bar (P10).
 	std::string status = "ARKFALL";
 	texts.push_back({ 10.0f, centeredTextY(ui.getTopBar(), text_scale), status, text_accent, text_scale });
 	const float status_x = 10.0f + measureTextWidth(status, text_scale) + 14.0f;
@@ -146,18 +162,9 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	std::string line = std::to_string(hud.fps) +
 		(hud.max_fps > 0 ? "/" + std::to_string(hud.max_fps) : std::string()) + " fps  |  " +
 		formatTime(hud.simulation_seconds) + "  " +
-		(hud.paused ? std::string("PAUSED") : "x" + std::to_string(hud.speed_level)) +
-		"  |  Colonists " + std::to_string(hud.colonists_alive) + "  Ark " + std::to_string(simulation.getArkPassengers());
+		(hud.paused ? std::string("PAUSED") : "x" + std::to_string(hud.speed_level));
 	if (hud.has_door)
 		line += std::string("  |  Door ") + (hud.door_open ? "open" : "closed");
-	// P06 utilities (plan C7, MVP-08): power, water flow and indoor oxygen coverage.
-	const UtilitySnapshot& utilities = simulation.getUtilities();
-	char utility_text[160];
-	std::snprintf(utility_text, sizeof(utility_text), "  |  Power %.0f/%.0f%s  Water %.2f/%.2f  O2 %d/%d%s",
-		utilities.power_demand, utilities.power_generated, utilities.powered ? "" : " SHORT",
-		utilities.waterUsed(), utilities.water_produced, utilities.indoor_population, utilities.oxygen_capacity,
-		utilities.oxygen_covered || utilities.indoor_population == 0 ? "" : " LOW");
-	line += utility_text;
 	// Development tools (F1 / F2) are always visible while on, so they are never forgotten.
 	if (simulation.hasInfiniteResources() || simulation.hasInfiniteNeeds())
 		line += std::string("  |  DEV:") + (simulation.hasInfiniteResources() ? " free build (F1)" : "") +
@@ -166,25 +173,76 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	texts.push_back({ status_x, centeredTextY(ui.getTopBar(), text_scale), fitText(line, status_room, text_scale),
 		hud.paused ? text_bad : text_white, text_scale });
 
-	// Resource bar (P05): the six stored items and the shared item capacity.
+	// Resource bar (plan P10 item 1): the six stored items on the left; on the right power,
+	// water, indoor oxygen coverage, living colonists, Ark passengers and the item capacity.
 	{
 		const Inventory& inventory = simulation.getInventory();
+		const UtilitySnapshot& utilities = simulation.getUtilities();
+		const UiRect& bar = ui.getResourceBar();
+		const float bar_y = centeredTextY(bar, small_text_scale);
+		const bool full = inventory.getTotal() >= inventory.getCapacity();
+		const bool oxygen_low = !(utilities.oxygen_covered || utilities.indoor_population == 0);
+		char power[64], water[64], oxygen[64];
+		std::snprintf(power, sizeof(power), "Power %.0f/%.0f%s", utilities.power_demand, utilities.power_generated,
+			utilities.powered ? "" : " SHORT");
+		std::snprintf(water, sizeof(water), "Water %.2f/%.2f", utilities.waterUsed(), utilities.water_produced);
+		std::snprintf(oxygen, sizeof(oxygen), "O2 %d/%d%s", utilities.indoor_population, utilities.oxygen_capacity,
+			oxygen_low ? " LOW" : "");
+		const struct { std::string text; Vector3 color; } segments[] = {
+			{ power, utilities.powered ? text_white : text_bad },
+			{ water, text_white },
+			{ oxygen, oxygen_low ? text_bad : text_white },
+			{ "Colonists " + std::to_string(simulation.countLiving()), text_white },
+			{ "Ark " + std::to_string(simulation.getArkPassengers()), text_dim },
+			{ "Items " + std::to_string(inventory.getTotal()) + "/" + std::to_string(inventory.getCapacity()) +
+				(simulation.usesCargoCapacity() ? " (cargo)" : "") + (full ? " FULL" : ""), full ? text_bad : text_accent } };
+		// Right-aligned, from the capacity leftwards.
+		float right = width - 10.0f;
+		for (auto it = std::rbegin(segments); it != std::rend(segments); ++it)
+		{
+			right -= measureTextWidth(it->text, small_text_scale);
+			texts.push_back({ right, bar_y, it->text, it->color, small_text_scale });
+			right -= 16.0f;
+		}
 		std::string items;
 		for (std::size_t i = 0; i < resource_type_count; ++i)
 		{
 			const ResourceType type = static_cast<ResourceType>(i);
 			items += (items.empty() ? "" : "  ") + std::string(BuildingCatalog::resourceLabel(type)) + " " + std::to_string(inventory.get(type));
 		}
-		const std::string capacity = "Items " + std::to_string(inventory.getTotal()) + "/" + std::to_string(inventory.getCapacity()) +
-			(simulation.usesCargoCapacity() ? " (cargo)" : "") +
-			(inventory.getTotal() >= inventory.getCapacity() ? " FULL" : "");
-		const UiRect& bar = ui.getResourceBar();
-		const float capacity_width = measureTextWidth(capacity, small_text_scale);
-		const bool full = inventory.getTotal() >= inventory.getCapacity();
-		texts.push_back({ 10.0f, centeredTextY(bar, small_text_scale),
-			fitText(items, width - capacity_width - 34.0f, small_text_scale), text_white, small_text_scale });
-		texts.push_back({ width - capacity_width - 10.0f, centeredTextY(bar, small_text_scale), capacity,
-			full ? text_bad : text_accent, small_text_scale });
+		texts.push_back({ 10.0f, bar_y, fitText(items, std::max(right - 20.0f, 40.0f), small_text_scale), text_white, small_text_scale });
+	}
+
+	// Objectives (plan P10 item 4): the Haven Beacon, the Aurite it costs and the colonists.
+	{
+		const ObjectiveProgress goal = simulation.objectiveProgress();
+		const UiRect& box = ui.getObjectivesRect();
+		quads.add("ui_panel", box);
+		const float x = box.x + 8.0f;
+		const float label_w = std::min(150.0f, box.w * 0.6f);
+		const float bar_x = x + label_w;
+		const float bar_w = box.x + box.w - 8.0f - bar_x;
+		float y = box.y + 6.0f;
+		texts.push_back({ x, y, "OBJECTIVES", text_accent, small_text_scale });
+		y += 15.0f;
+		auto row = [&](const std::string& label, float fraction, bool done) {
+			texts.push_back({ x, y, fitText(label, label_w - 6.0f, small_text_scale), done ? text_good : text_white, small_text_scale });
+			quads.add("ui_bar_back", UiRect{ bar_x, y, bar_w, 9.0f });
+			quads.add("ui_progress", UiRect{ bar_x, y, bar_w * std::clamp(fraction, 0.0f, 1.0f), 9.0f });
+			y += 17.0f;
+		};
+		char percent[32];
+		std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(std::lround(goal.beacon_fraction * 100.0f)));
+		row(goal.beacon_complete ? std::string("Beacon: complete") : goal.beacon_placed ? std::string("Beacon: ") + percent + " built"
+			: std::string("Beacon: not built"), goal.beacon_fraction, goal.beacon_complete);
+		const float aurite_fraction = goal.beacon_placed ? 1.0f
+			: goal.aurite_needed > 0 ? static_cast<float>(goal.aurite) / static_cast<float>(goal.aurite_needed) : 1.0f;
+		row(goal.beacon_placed ? "Aurite: paid (" + std::to_string(goal.aurite_needed) + ")"
+			: "Aurite " + std::to_string(goal.aurite) + "/" + std::to_string(goal.aurite_needed),
+			aurite_fraction, goal.beacon_placed || goal.aurite >= goal.aurite_needed);
+		row("Colonists " + std::to_string(goal.living) + "/" + std::to_string(goal.population_needed),
+			goal.population_needed > 0 ? static_cast<float>(goal.living) / static_cast<float>(goal.population_needed) : 1.0f,
+			goal.living >= goal.population_needed);
 	}
 
 	// The selected colonist's role button is drawn as active.
@@ -196,7 +254,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	for (int i = 0; i < static_cast<int>(UiButton::Count); ++i)
 	{
 		const UiButton button = static_cast<UiButton>(i);
-		if (!ui.isButtonVisible(button))
+		if (!ui.isButtonVisible(button) || isScreenButton(button))
 			continue;
 		const bool active = (button == UiButton::Pause && hud.paused) ||
 			(button == UiButton::ToggleBuilding && selected_building_record && !selected_building_record->enabled) ||
@@ -225,7 +283,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		? "Click: place  Drag: corridor from the base  R: rotate / corridor direction  Shift+R: corridor side  Right-click/Esc: cancel  "
 		  "Blueprints are paid at placement and cannot be cancelled"
 		: "WASD pan  Q/E or middle-drag rotate  Wheel zoom  Click colonist/building  B build  "
-		  "L call rocket (Landing Pad)  Space/-/+ speed  Esc cancel  F3 debug";
+		  "L call rocket (Landing Pad)  Space/-/+ speed  Esc cancel / menu  F3 debug";
 	texts.push_back({ 8.0f, centeredTextY(ui.getHelpBar(), small_text_scale),
 		fitText(help, width - 16.0f, small_text_scale), text_dim, small_text_scale });
 
@@ -665,42 +723,13 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			ghost_color, small_text_scale });
 	}
 
-	// ---- P09 outcome panel -------------------------------------------------------------
-	// Victory or defeat stops the simulation; the panel stays while the camera, selection
-	// and popups keep working. Restart and Menu buttons arrive in P10.
-	if (simulation.isGameOver())
-	{
-		const bool victory = simulation.getOutcome() == Outcome::Victory;
-		const float panel_w = std::min(560.0f, width - 40.0f);
-		const UiRect panel{ (width - panel_w) * 0.5f, height * 0.5f - 90.0f, panel_w, 150.0f };
-		quads.add("ui_panel", panel);
-		const float title_scale = 4.0f;
-		const std::string title = victory ? "VICTORY" : "DEFEAT";
-		texts.push_back({ panel.x + (panel.w - measureTextWidth(title, title_scale)) * 0.5f, panel.y + 14.0f, title,
-			victory ? text_good : text_bad, title_scale });
-		float y = panel.y + 14.0f + glyph_height * title_scale + 14.0f;
-		std::string detail = simulation.getOutcomeDetail();
-		if (!detail.empty())
-			detail[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(detail[0])));
-		for (const std::string& line : wrapText(detail + ".", panel.w - 32.0f, text_scale, 2))
-		{
-			texts.push_back({ panel.x + 16.0f, y, line, text_white, text_scale });
-			y += 18.0f;
-		}
-		texts.push_back({ panel.x + 16.0f, y, fitText("Time " + formatTime(simulation.getOutcomeTime()) + "  |  Living colonists " +
-			std::to_string(simulation.countLiving()) + "  |  Ark " + std::to_string(simulation.getArkPassengers()) +
-			"  |  Haven Beacon " + (simulation.hasCompleteBeacon() ? "complete" : "not built"), panel.w - 32.0f, small_text_scale),
-			text_dim, small_text_scale });
-		y += 16.0f;
-		texts.push_back({ panel.x + 16.0f, y, fitText("The simulation has stopped. Close the window to quit (Restart and Menu arrive in P10).",
-			panel.w - 32.0f, small_text_scale), text_dim, small_text_scale });
-	}
-
 	// ---- toast message and debug lines --------------------------------------------
 	if (ui.hasMessage())
 	{
 		const float message_width = std::min(measureTextWidth(ui.getMessage(), text_scale), width - 40.0f);
-		const UiRect box{ (width - message_width) * 0.5f - 10.0f, ColonyUI::top_bar_height + 8.0f, message_width + 20.0f, 24.0f };
+		// Below the top bar and the resource bar, with a gap, so it never mixes with them.
+		const UiRect box{ (width - message_width) * 0.5f - 10.0f,
+			ColonyUI::top_bar_height + ColonyUI::resource_bar_height + 24.0f, message_width + 20.0f, 24.0f };
 		quads.add("ui_panel", box);
 		texts.push_back({ box.x + 10.0f, centeredTextY(box, text_scale), fitText(ui.getMessage(), message_width, text_scale),
 			text_white, text_scale });
@@ -710,32 +739,145 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		const float y = height - ColonyUI::help_bar_height - 20.0f;
 		texts.push_back({ 8.0f, y, fitText(hud.gpu_stats, width - 16.0f, small_text_scale), text_white, small_text_scale });
 		texts.push_back({ 8.0f, y - 16.0f, fitText("Nav revision " + std::to_string(hud.navigation_revision) +
-			"  |  F1 free build  F2 full needs  F4 obstacle  F6 clear  F7 door  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
+			"  |  Views drawn " + std::to_string(hud.drawn_views) + ", culled " + std::to_string(hud.culled_views) +
+			"  |  Debug build: F1 free build  F2 full needs  F4 obstacle  F6 clear  F7 door  |  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
 			width - 16.0f, small_text_scale), text_dim, small_text_scale });
 	}
 
-	// ---- draw: all quads, then all text ------------------------------------------------
+	// ---- draw ------------------------------------------------------------------------
+	// Two passes (plan P10): the HUD, then the screens above it (outcome panel, pause menu,
+	// title, help). Each pass draws all its quads, then all its text; drawText changes the
+	// depth and culling state, so the quad state is set again at the start of every pass.
 	Matrix44 projection;
 	projection.ortho(0.0f, width, height, 0.0f, -1.0f, 1.0f);
-	glDisable(GL_DEPTH_TEST);
-	glDisable(GL_CULL_FACE);
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	shader->enable();
-	shader->setUniform("u_viewprojection", projection);
-	shader->setUniform("u_model", Matrix44());
-	for (const std::string& material_id : quads.order)
-	{
-		const SemanticMaterial* material = assets->findMaterial(material_id);
-		shader->setUniform("u_color", material ? material->tint : Vector4(1.0f, 0.0f, 1.0f, 1.0f));
-		quad_mesh->vertices = quads.groups[material_id];
-		quad_mesh->render(GL_TRIANGLES);
-	}
-	shader->disable();
-	glDisable(GL_BLEND);
+	auto flush = [&](QuadBatch& batch, const std::vector<TextItem>& items) {
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_CULL_FACE);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		shader->enable();
+		shader->setUniform("u_viewprojection", projection);
+		shader->setUniform("u_model", Matrix44());
+		for (const std::string& material_id : batch.order)
+		{
+			const SemanticMaterial* material = assets->findMaterial(material_id);
+			shader->setUniform("u_color", material ? material->tint : Vector4(1.0f, 0.0f, 1.0f, 1.0f));
+			quad_mesh->vertices = batch.groups[material_id];
+			quad_mesh->render(GL_TRIANGLES);
+		}
+		shader->disable();
+		glDisable(GL_BLEND);
+		for (const TextItem& item : items)
+			drawText(item.x, item.y, item.text, item.color, item.scale);
+	};
+	// The HUD is hidden behind the title and help screens (the world is still drawn).
+	if (ui.getScreen() == UiScreen::Playing)
+		flush(quads, texts);
 
-	for (const TextItem& item : texts)
-		drawText(item.x, item.y, item.text, item.color, item.scale);
+	// ---- P10 screens -------------------------------------------------------------------
+	QuadBatch screen_quads;
+	std::vector<TextItem> screen_texts;
+	const UiRect whole{ 0.0f, 0.0f, width, height };
+	auto addButton = [&](UiButton button) {
+		if (!ui.isButtonVisible(button))
+			return;
+		const UiRect& rect = ui.getButtonRect(button);
+		const bool hot = ui.getHoveredButton() == button || ui.getPressedButton() == button;
+		screen_quads.add(hot ? "ui_button_hover" : "ui_button", rect);
+		const std::string label = ColonyUI::buttonLabel(button);
+		screen_texts.push_back({ rect.x + (rect.w - measureTextWidth(label, text_scale)) * 0.5f, centeredTextY(rect, text_scale), label,
+			hot ? text_accent : text_white, text_scale });
+	};
+	auto centered = [&](const UiRect& panel, const std::string& text, float y, float scale, const Vector3& color) {
+		const std::string shown = fitText(text, panel.w - 24.0f, scale);
+		screen_texts.push_back({ panel.x + (panel.w - measureTextWidth(shown, scale)) * 0.5f, y, shown, color, scale });
+	};
+
+	// Outcome panel (P09) with Restart and Main menu (P10). Hidden while the pause menu is open.
+	if (ui.isOutcomeVisible() && !ui.isPauseMenuOpen())
+	{
+		const UiRect& panel = ui.getOutcomePanelRect();
+		const bool victory = simulation.getOutcome() == Outcome::Victory;
+		screen_quads.add("ui_panel", panel);
+		const float title_scale = 4.0f;
+		centered(panel, victory ? "VICTORY" : "DEFEAT", panel.y + 14.0f, title_scale, victory ? text_good : text_bad);
+		float y = panel.y + 14.0f + glyph_height * title_scale + 14.0f;
+		std::string detail = simulation.getOutcomeDetail();
+		if (!detail.empty())
+			detail[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(detail[0])));
+		for (const std::string& line : wrapText(detail + ".", panel.w - 32.0f, text_scale, 2))
+		{
+			screen_texts.push_back({ panel.x + 16.0f, y, line, text_white, text_scale });
+			y += 18.0f;
+		}
+		screen_texts.push_back({ panel.x + 16.0f, y, fitText("Time " + formatTime(simulation.getOutcomeTime()) + "  |  Living colonists " +
+			std::to_string(simulation.countLiving()) + "  |  Ark " + std::to_string(simulation.getArkPassengers()) +
+			"  |  Haven Beacon " + (simulation.hasCompleteBeacon() ? "complete" : "not built"), panel.w - 32.0f, small_text_scale),
+			text_dim, small_text_scale });
+		y += 16.0f;
+		screen_texts.push_back({ panel.x + 16.0f, y, fitText("The colony is frozen; you can still look around.",
+			panel.w - 32.0f, small_text_scale), text_dim, small_text_scale });
+		addButton(UiButton::OutcomeRestart);
+		addButton(UiButton::OutcomeMenu);
+	}
+
+	// In-game pause menu (Escape with nothing to cancel).
+	if (ui.isPauseMenuOpen())
+	{
+		const UiRect& panel = ui.getMenuPanelRect();
+		screen_quads.add("ui_dim", whole);
+		screen_quads.add("ui_panel", panel);
+		centered(panel, "PAUSED", panel.y + 18.0f, 3.0f, text_accent);
+		for (UiButton button : { UiButton::PauseResume, UiButton::PauseHelp, UiButton::PauseRestart, UiButton::PauseMainMenu, UiButton::PauseQuit })
+			addButton(button);
+		centered(panel, "Esc: resume", panel.y + panel.h - 22.0f, small_text_scale, text_dim);
+	}
+
+	// Title screen: the starting map is drawn behind it.
+	if (ui.getScreen() == UiScreen::Title)
+	{
+		const UiRect& panel = ui.getMenuPanelRect();
+		screen_quads.add("ui_dim", whole);
+		screen_quads.add("ui_panel", panel);
+		centered(panel, "ARKFALL", panel.y + 26.0f, 5.0f, text_accent);
+		centered(panel, "Bring the Meridian's colonists down to Tharsa.", panel.y + 82.0f, small_text_scale, text_white);
+		centered(panel, "Build the Haven Beacon and keep 100 alive.", panel.y + 98.0f, small_text_scale, text_white);
+		for (UiButton button : { UiButton::MenuStart, UiButton::MenuHelp, UiButton::MenuQuit })
+			addButton(button);
+		centered(panel, "Enter: start", panel.y + panel.h - 22.0f, small_text_scale, text_dim);
+	}
+
+	// Help screen: the goal, how the colony works and the controls.
+	if (ui.getScreen() == UiScreen::Help)
+	{
+		const UiRect& panel = ui.getHelpPanelRect();
+		screen_quads.add("ui_dim", whole);
+		screen_quads.add("ui_panel", panel);
+		centered(panel, "HOW TO PLAY", panel.y + 16.0f, 3.0f, text_accent);
+		const char* paragraphs[] = {
+			"Goal: build the Haven Beacon (300 Aurite) and have 100 living colonists at the same time. You lose when everyone is dead.",
+			"Colonists work on their own: Engineers build blueprints, Miners mine and process ore, Farmers grow vegetables. Change a role with the buttons in the colonist popup.",
+			"Survival: Hunger, Thirst and Oxygen drop over time; at 20 a colonist stops to refill, at 0 they die. Storage is the food and water point (water needs a Water Extractor), the Oxygenator gives air inside the base, and suits are refilled in a powered Exit Door. Solar Panels power everything.",
+			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. Each Storage adds 100 item capacity. Switch buildings off in their popup to save power or stop filling the storage.",
+			"Build (B): pick a building in the panel, click to place, R rotates. Corridors are dragged from the base (R direction, Shift+R side). Blueprints are paid at placement and cannot be refunded.",
+			"Population: select a powered Landing Pad and press Call rocket (or L) to land the next 10 passengers of the Ark next to it.",
+			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling. Debug builds only: F1 free build, F2 needs full." };
+		float y = panel.y + 52.0f;
+		const float bottom = ui.getButtonRect(UiButton::HelpBack).y - 8.0f;
+		for (const char* paragraph : paragraphs)
+		{
+			for (const std::string& line : wrapText(paragraph, panel.w - 40.0f, small_text_scale, 4))
+			{
+				if (y + 12.0f > bottom)
+					break;
+				screen_texts.push_back({ panel.x + 20.0f, y, line, text_white, small_text_scale });
+				y += 13.0f;
+			}
+			y += 7.0f;
+		}
+		addButton(UiButton::HelpBack);
+	}
+	flush(screen_quads, screen_texts);
 
 	// drawText leaves depth test and culling enabled; the scene pass sets its own state.
 	glEnable(GL_DEPTH_TEST);

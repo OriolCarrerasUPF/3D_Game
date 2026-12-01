@@ -12,6 +12,13 @@
 // gameplay changes go through GameCommand. Drawing lives in ColonyUIRenderer
 // (colony_ui_render.cpp) so this class is testable without OpenGL.
 //
+// P10: screens and menus. The game opens on the Title screen (Start, Help, Quit); Help is
+// a full panel reached from the title or the pause menu; Escape with nothing to cancel
+// opens the in-game pause menu (Resume, Help, Restart, Main menu, Quit); the P09 outcome
+// panel gets Restart and Main menu buttons. The title, help and pause screens are modal:
+// they take every pointer event and hide the HUD buttons. ColonyUI only changes its own
+// screen state; Game restarts the simulation and quits.
+//
 // Coordinates are logical window pixels (SDL window size, origin top-left), the same
 // space as SDL mouse events. The renderer maps them to the drawable size.
 
@@ -47,8 +54,22 @@ enum class UiAction : std::uint8_t
 	SelectBuildTab,   // P07 build panel: ColonyUI already switched the tab
 	SelectBuildItem,  // P07 build panel: ColonyUI already selected the item
 	ToggleBuilding,   // P08 building popup: switch the selected building on/off (Game queues SetBuildingEnabled)
-	CallRocket        // P09 Landing Pad popup: call the rocket (Game queues GameCommand::callRocket)
+	CallRocket,       // P09 Landing Pad popup: call the rocket (Game queues GameCommand::callRocket)
+	// P10 screens and menus. ColonyUI already switched its screen for StartGame, ShowHelp,
+	// CloseHelp and ResumeGame; Game restarts the simulation for RestartGame / OpenMainMenu
+	// and quits for QuitGame.
+	StartGame,
+	ShowHelp,
+	CloseHelp,
+	ResumeGame,
+	RestartGame,
+	OpenMainMenu,
+	QuitGame
 };
+
+// P10: which full screen is shown. Playing is the game with its HUD (the pause menu and
+// the outcome panel are drawn over it).
+enum class UiScreen : std::uint8_t { Title, Help, Playing };
 
 // One entry of the P07 build panel (Game fills them from buildings.json).
 struct BuildMenuItem
@@ -82,6 +103,10 @@ enum class UiButton : std::uint8_t
 	JobEngineer, JobMiner, JobFarmer,   // colonist popup only
 	ToggleBuilding,                     // P08 building popup, only for buildings with an operating cost
 	CallRocket,                         // P09 building popup, only for a completed Landing Pad
+	MenuStart, MenuHelp, MenuQuit,      // P10 title screen
+	PauseResume, PauseHelp, PauseRestart, PauseMainMenu, PauseQuit,   // P10 pause menu
+	HelpBack,                           // P10 help screen
+	OutcomeRestart, OutcomeMenu,        // P10 outcome panel (victory / defeat)
 	Count, None
 };
 
@@ -171,9 +196,32 @@ public:
 	void flipCorridorSide() { corridor_side = -corridor_side; }
 	int getCorridorSide() const { return corridor_side; }
 
-	// Escape / right click: closes the innermost open thing (build mode, then the popup).
-	enum class CancelResult : std::uint8_t { Nothing, BuildMode, Selection };
+	// Escape / right click: closes the innermost open thing: the help screen (back to where
+	// it was opened), the pause menu, build mode, then the popup. Nothing is returned when
+	// nothing was open; Game then opens the pause menu for Escape (P10), never for a right click.
+	enum class CancelResult : std::uint8_t { Nothing, BuildMode, Selection, Help, PauseMenu };
 	CancelResult cancel();
+
+	// ---- P10 screens and menus -------------------------------------------------------
+	UiScreen getScreen() const { return screen; }
+	// Title screen: menus closed, nothing selected, build mode off.
+	void showTitle();
+	void openPauseMenu();
+	void closePauseMenu() { pause_menu = false; }
+	bool isPauseMenuOpen() const { return screen == UiScreen::Playing && pause_menu; }
+	// Title, help or pause menu: the world and the HUD receive no input.
+	bool isModal() const { return screen != UiScreen::Playing || pause_menu; }
+	// Game says every frame whether the simulation reached an outcome (P09 panel + buttons).
+	void setOutcomeVisible(bool visible) { outcome_visible = visible; }
+	bool isOutcomeVisible() const { return outcome_visible && screen == UiScreen::Playing; }
+	// Restart: selection, build mode, menus, outcome, drag/press capture and the message are
+	// cleared together (plan P10 item 7). The build-panel tab and item are kept.
+	void resetForRestart();
+	// Panels of the modal screens and the outcome; the objectives box under the resource bar.
+	const UiRect& getMenuPanelRect() const { return menu_panel; }
+	const UiRect& getHelpPanelRect() const { return help_panel; }
+	const UiRect& getOutcomePanelRect() const { return outcome_panel; }
+	const UiRect& getObjectivesRect() const { return objectives_panel; }
 
 	// Short feedback line (command results, hints). update() counts real time down.
 	void showMessage(const std::string& text, float seconds = 4.0f);
@@ -234,6 +282,14 @@ private:
 	bool build_mode = false;
 	bool building_toggle = false;
 	bool rocket_call = false;
+	UiScreen screen = UiScreen::Playing;   // Game shows the title at start; tests start playing
+	UiScreen help_return = UiScreen::Title;
+	bool pause_menu = false;
+	bool outcome_visible = false;
+	UiRect menu_panel;
+	UiRect help_panel;
+	UiRect outcome_panel;
+	UiRect objectives_panel;
 	int ghost_quarter_turns = 0;
 	int corridor_side = 1;
 	std::vector<BuildMenuItem> build_items;

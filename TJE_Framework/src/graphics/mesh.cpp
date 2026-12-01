@@ -5,6 +5,7 @@
 #include "framework/includes.h"
 #include "framework/framework.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -1893,4 +1894,17 @@ Mesh* Mesh::Get(const char* filename)
 void Mesh::registerMesh(std::string name)
 {
 	sMeshesLoaded[name] = this;
+}
+
+// P11 resource lifetime: the cache owns its meshes; a mesh registered under several names
+// is deleted once.
+void Mesh::ReleaseAll()
+{
+	std::vector<Mesh*> unique;
+	for (auto& entry : sMeshesLoaded)
+		if (entry.second && std::find(unique.begin(), unique.end(), entry.second) == unique.end())
+			unique.push_back(entry.second);
+	sMeshesLoaded.clear();
+	for (Mesh* mesh : unique)
+		delete mesh;
 }

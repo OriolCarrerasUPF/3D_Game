@@ -17,6 +17,7 @@
     { "id": "debug_door_closed", "tint": [1.0, 0.55, 0.0, 0.55] },
     { "id": "debug_path", "tint": [0.25, 0.8, 1.0, 1.0] },
     { "id": "ui_panel", "tint": [0.07, 0.08, 0.11, 0.84] },
+    { "id": "ui_dim", "tint": [0.0, 0.0, 0.0, 0.55] },
     { "id": "ui_button", "tint": [0.2, 0.23, 0.3, 0.95] },
     { "id": "ui_button_hover", "tint": [0.3, 0.36, 0.47, 0.95] },
     { "id": "ui_button_active", "tint": [0.82, 0.42, 0.14, 0.95] },

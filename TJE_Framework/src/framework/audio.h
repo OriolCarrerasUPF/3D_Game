@@ -1,10 +1,21 @@
 #pragma once
 
+// BASS audio wrapper of the framework, corrected in P11 (plan P11 item 7):
+// * Init() may fail (no audio device, missing driver): the game keeps running and every
+//   Play() is a silent no-op that returns 0. isAvailable() says whether sound works.
+// * A sample that cannot be loaded is remembered as missing, so a missing file is not
+//   searched for again on every Play() and no Audio object leaks.
+// * Destroy() frees every cached sample before BASS_Free(), so nothing is freed twice or
+//   after BASS has shut down; it can be called more than once.
+// * ChangeVolume() / Stop() report BASS's own TRUE/FALSE result (they used to compare it
+//   with the BASS_OK error code and always returned false).
+
 #include "framework/extra/bass.h"
 #include "includes.h"
 #include "framework.h"
 
 #include <map>
+#include <string>
 
 class Audio {
 private:
@@ -18,24 +29,28 @@ private:
 	// Play audio and return the channel
 	HCHANNEL play(float volume = 1.0f);
 
-	// Map to store audios loaded
+	// Map to store audios loaded (nullptr = the file could not be loaded)
 	static std::map<std::string, Audio*> sAudiosLoaded;
+	static bool s_initialized;
 
 public:
 
 	Audio();
 	~Audio();
+	Audio(const Audio&) = delete;
+	Audio& operator=(const Audio&) = delete;
 
-	// Initialize BASS
+	// Initialize BASS (default device). False when there is no usable audio device.
 	static bool Init();
+	static bool isAvailable() { return s_initialized; }
 
-	// Close BASS
+	// Free every cached sample, then close BASS
 	static void Destroy();
 
-	// Get from manager map
+	// Get from manager map (nullptr if audio is unavailable or the file cannot be loaded)
 	static Audio* Get(const std::string& filename, uint8_t flags = 0);
 
-	// Play Manager API
+	// Play Manager API (0 when nothing is played)
 	static HCHANNEL Play(const std::string& filename, float volume = 1.0f, uint8_t flags = 0);
 	static HCHANNEL Play3D(const std::string& filename, Vector3 position, float volume = 1.0f);
 	static bool ChangeVolume(HCHANNEL channel, float volume);

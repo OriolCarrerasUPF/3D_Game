@@ -45,6 +45,10 @@ public:
 	void render(Camera* camera) override;
 
 	bool isInstanced() const { return instance_models.size() > 1; }
+	// P11 frustum rejection: true when the box around every instance is fully outside the
+	// camera frustum (the view is then not drawn at all). The box is recomputed only after
+	// the instances change.
+	bool isOutsideFrustum(Camera* camera);
 	std::size_t getInstanceCount() const { return instance_models.size(); }
 	const Matrix44& getInstanceModel(std::size_t index) const { return instance_models.at(index); }
 	const std::string& getAssetId() const { return asset_id; }
@@ -58,6 +62,9 @@ private:
 	Matrix44 asset_transform;
 	std::string asset_id;
 	std::vector<Matrix44> instance_models; // final model matrices (asset then instance)
+	bool bounds_dirty = true;
+	Vector3 bounds_min;                    // world box of every instance (frustum rejection)
+	Vector3 bounds_max;
 };
 
 using DynamicViewId = std::uint32_t;
@@ -157,6 +164,9 @@ public:
 	std::size_t getInstanceCount() const { return instance_count; }
 	std::size_t getInstanceCountForAsset(const std::string& asset_id) const;
 	std::size_t getInstancedViewCount() const;
+	// P11: views skipped by frustum rejection in the last render() / views drawn.
+	std::size_t getCulledViewCount() const { return culled_views; }
+	std::size_t getDrawnViewCount() const { return drawn_views; }
 
 private:
 	struct DynamicGroup
@@ -253,4 +263,6 @@ private:
 
 	std::map<std::string, OverlayLayer> overlay_layers;
 	bool debug_overlay_visible = false;
+	std::size_t culled_views = 0;
+	std::size_t drawn_views = 0;
 };

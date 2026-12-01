@@ -116,6 +116,8 @@ public:
 
 	//load using the manager (caching loaded ones to avoid reloading them)
 	static Texture* Get(const char* filename, bool mipmaps = true, bool wrap = true);
+	// P11: deletes every cached texture once; call before the GL context is destroyed.
+	static void ReleaseAll();
 	void setName(const char* name) { sTexturesLoaded[name] = this; }
 
 	void generateMipmaps();

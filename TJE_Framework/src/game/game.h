@@ -110,12 +110,22 @@ private:
 	void setSpeedLevel(int level);
 	void togglePause();
 	ColonistId getDebugColonist() const;
+	// P10: starts the loaded scenario again from scratch (plan P10 items 7-8): simulation,
+	// reservations, paths, selection, command queue, input state and timing are reset
+	// together; the asset/mesh/shader caches and the catalogs are reused.
+	void restartGame();
+	// P11: action sounds (data/audio/<name>.wav; silent without an audio device) and the
+	// loading frames shown while the constructor loads data, models and the scene.
+	void playSound(const char* name);
+	void showLoading(const std::string& step);
 	// P09: the selected building when it is a completed Landing Pad (popup button, L key).
 	const BuildingRecord* selectedLandingPad() const;
 	void callRocketFromSelection();
 	HudInfo makeHudInfo() const;
 
 	std::vector<GameCommand> command_queue;
+	// P10: the scenario as loaded at startup, used again by Restart and Main menu.
+	ScenarioDefinition start_scenario;
 	int speed_level = 1;          // 0 = paused, 1..3 = game speed
 	int resume_speed_level = 1;   // speed restored when unpausing
 	bool edge_scroll_enabled = false;
@@ -134,6 +144,7 @@ private:
 	// P07 corridor drag: press on the ground, drag, release to place the strip.
 	// P09: the outcome is announced once (console + message) when the simulation reaches it.
 	bool outcome_announced = false;
+	int last_living = -1;          // P11: living colonists last frame (death sound)
 	bool corridor_dragging = false;
 	bool corridor_release_pending = false;
 	Cell corridor_drag_start;

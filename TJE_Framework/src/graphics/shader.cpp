@@ -951,3 +951,18 @@ Shader* Shader::getDefaultShader(std::string name)
 	s_Shaders[name] = sh;
 	return sh;
 }
+
+// P11 resource lifetime: the cache owns its shaders; each one is deleted once.
+void Shader::ReleaseAll()
+{
+	if (current)
+		current->disable();
+	current = nullptr;
+	std::vector<Shader*> unique;
+	for (auto& entry : s_Shaders)
+		if (entry.second && std::find(unique.begin(), unique.end(), entry.second) == unique.end())
+			unique.push_back(entry.second);
+	s_Shaders.clear();
+	for (Shader* shader : unique)
+		delete shader;
+}
