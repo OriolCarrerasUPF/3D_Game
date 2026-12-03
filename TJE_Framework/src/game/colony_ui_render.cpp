@@ -119,7 +119,7 @@ namespace
 	{
 		switch (button)
 		{
-		case UiButton::MenuStart: case UiButton::MenuHelp: case UiButton::MenuQuit:
+		case UiButton::MenuStart: case UiButton::MenuTutorial: case UiButton::MenuHelp: case UiButton::MenuQuit:
 		case UiButton::PauseResume: case UiButton::PauseHelp: case UiButton::PauseRestart:
 		case UiButton::PauseMainMenu: case UiButton::PauseQuit: case UiButton::HelpBack:
 		case UiButton::OutcomeRestart: case UiButton::OutcomeMenu:
@@ -148,6 +148,14 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	const float height = ui.getHeight();
 	QuadBatch quads;
 	std::vector<TextItem> texts;
+	// Tutorial highlight: a pulsing yellow frame around a button, tab or build item.
+	const float pulse = 2.0f + 1.5f * (0.5f + 0.5f * std::sin(hud.real_time * 6.0f));
+	auto outline = [&quads, pulse](const UiRect& rect) {
+		quads.add("ui_selection", UiRect{ rect.x - pulse, rect.y - pulse, rect.w + 2.0f * pulse, pulse });
+		quads.add("ui_selection", UiRect{ rect.x - pulse, rect.y + rect.h, rect.w + 2.0f * pulse, pulse });
+		quads.add("ui_selection", UiRect{ rect.x - pulse, rect.y, pulse, rect.h });
+		quads.add("ui_selection", UiRect{ rect.x + rect.w, rect.y, pulse, rect.h });
+	};
 
 	// ---- panels -------------------------------------------------------------------
 	quads.add("ui_panel", ui.getTopBar());
@@ -169,9 +177,12 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 	if (simulation.hasInfiniteResources() || simulation.hasInfiniteNeeds())
 		line += std::string("  |  DEV:") + (simulation.hasInfiniteResources() ? " free build (F1)" : "") +
 			(simulation.hasInfiniteNeeds() ? " needs full (F2)" : "");
+	// God Mode (presentation tool) is always announced while on.
+	if (simulation.hasGodMode())
+		line = "GOD MODE (G)  |  " + line;
 	const float status_room = ui.getButtonRect(UiButton::Pause).x - status_x - 8.0f;
 	texts.push_back({ status_x, centeredTextY(ui.getTopBar(), text_scale), fitText(line, status_room, text_scale),
-		hud.paused ? text_bad : text_white, text_scale });
+		simulation.hasGodMode() ? text_good : hud.paused ? text_bad : text_white, text_scale });
 
 	// Resource bar (plan P10 item 1): the six stored items on the left; on the right power,
 	// water, indoor oxygen coverage, living colonists, Ark passengers and the item capacity.
@@ -245,6 +256,45 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			goal.living >= goal.population_needed);
 	}
 
+	// Tutorial panel (extra): the current step, what to do, its progress and the last step done.
+	if (hud.tutorial_active && ui.isTutorialVisible())
+	{
+		const UiRect& box = ui.getTutorialRect();
+		quads.add("ui_panel", box);
+		const float x = box.x + 10.0f;
+		const float inner = box.w - 20.0f;
+		const float bottom = ui.getButtonRect(UiButton::TutorialEnd).y - 4.0f;
+		float y = box.y + 7.0f;
+		texts.push_back({ x, y, "TUTORIAL  " + std::to_string(hud.tutorial_step + 1) + "/" + std::to_string(hud.tutorial_steps),
+			text_accent, small_text_scale });
+		y += 15.0f;
+		texts.push_back({ x, y, fitText(hud.tutorial_title, inner, text_scale), text_white, text_scale });
+		y += glyph_height * text_scale + 8.0f;
+		const std::size_t room = static_cast<std::size_t>(std::max(0.0f, (bottom - y - (hud.tutorial_progress.empty() ? 0.0f : 15.0f) -
+			(hud.tutorial_done.empty() ? 0.0f : 15.0f)) / 13.0f));
+		for (const std::string& text_line : wrapText(hud.tutorial_text, inner, small_text_scale, std::max<std::size_t>(room, 1)))
+		{
+			if (y + 12.0f > bottom)
+				break;
+			texts.push_back({ x, y, text_line, text_white, small_text_scale });
+			y += 13.0f;
+		}
+		if (!hud.tutorial_progress.empty() && y + 12.0f <= bottom)
+		{
+			y += 2.0f;
+			texts.push_back({ x, y, fitText(hud.tutorial_progress, inner, small_text_scale), text_accent, small_text_scale });
+			y += 13.0f;
+		}
+		if (!hud.tutorial_done.empty() && y + 12.0f <= bottom)
+		{
+			y += 2.0f;
+			texts.push_back({ x, y, fitText("Done: " + hud.tutorial_done, inner, small_text_scale), text_good, small_text_scale });
+		}
+		// Point at what to use next: the Build button while the build panel is closed.
+		if (hud.tutorial_highlight_build || (hud.tutorial_has_building && !ui.isBuildMode()))
+			outline(ui.getButtonRect(UiButton::Build));
+	}
+
 	// The selected colonist's role button is drawn as active.
 	const ColonistRecord* selected_colonist = simulation.findColonist(ui.getSelectedColonist());
 	const UiButton current_job_button = selected_colonist ? ColonyUI::jobButton(selected_colonist->job) : UiButton::None;
@@ -280,10 +330,13 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 
 	// Help line.
 	const std::string help = ui.isBuildMode()
-		? "Click: place  Drag: corridor from the base  R: rotate / corridor direction  Shift+R: corridor side  Right-click/Esc: cancel  "
+		? std::string(simulation.hasGodMode() ? "GOD MODE: free and instant  " : "") +
+		  "Click: place  Drag: corridor from the base  R: rotate / corridor direction  Shift+R: corridor side  Right-click/Esc: cancel  "
 		  "Blueprints are paid at placement and cannot be cancelled"
+		: simulation.hasGodMode()
+		? "GOD MODE: building is free and instant  H: add colonists up to the victory population  V: instant victory  G: God Mode off"
 		: "WASD pan  Q/E or middle-drag rotate  Wheel zoom  Click colonist/building  B build  "
-		  "L call rocket (Landing Pad)  Space/-/+ speed  Esc cancel / menu  F3 debug";
+		  "L call rocket (Landing Pad)  Space/-/+ speed  Esc cancel / menu  F3 debug  G God Mode";
 	texts.push_back({ 8.0f, centeredTextY(ui.getHelpBar(), small_text_scale),
 		fitText(help, width - 16.0f, small_text_scale), text_dim, small_text_scale });
 
@@ -670,6 +723,10 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			const bool active = ui.getBuildTab() == tab;
 			const bool hot = ui.getHoveredBuildTab() == tab;
 			quads.add(active ? "ui_button_active" : hot ? "ui_button_hover" : "ui_button", rect);
+			if (hud.tutorial_active && hud.tutorial_has_building && !active)
+				for (const BuildMenuItem& item : ui.getBuildMenu())
+					if (item.type == hud.tutorial_building && item.tab == tab)
+						outline(rect);
 			const std::string label = ColonyUI::buildTabLabel(tab);
 			texts.push_back({ rect.x + (rect.w - measureTextWidth(label, text_scale)) * 0.5f, centeredTextY(rect, text_scale), label,
 				hot ? text_accent : text_white, text_scale });
@@ -703,7 +760,9 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			const bool hot = ui.getHoveredBuildItem() == index;
 			quads.add(active ? "ui_button_active" : hot ? "ui_button_hover" : "ui_button", rect);
 			const BuildingDefinition* def = simulation.findDefinition(item.type);
-			const bool affordable = def && (simulation.hasInfiniteResources() || simulation.getInventory().has(def->cost));
+			const bool affordable = def && (simulation.isBuildingFree() || simulation.getInventory().has(def->cost));
+			if (hud.tutorial_active && hud.tutorial_has_building && item.type == hud.tutorial_building)
+				outline(rect);
 			texts.push_back({ rect.x + 5.0f, rect.y + 6.0f, fitText(item.label, rect.w - 10.0f, small_text_scale),
 				hot ? text_accent : text_white, small_text_scale });
 			texts.push_back({ rect.x + 5.0f, rect.y + 23.0f, fitText(item.cost, rect.w - 10.0f, small_text_scale),
@@ -842,9 +901,9 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		centered(panel, "ARKFALL", panel.y + 26.0f, 5.0f, text_accent);
 		centered(panel, "Bring the Meridian's colonists down to Tharsa.", panel.y + 82.0f, small_text_scale, text_white);
 		centered(panel, "Build the Haven Beacon and keep 100 alive.", panel.y + 98.0f, small_text_scale, text_white);
-		for (UiButton button : { UiButton::MenuStart, UiButton::MenuHelp, UiButton::MenuQuit })
+		for (UiButton button : { UiButton::MenuStart, UiButton::MenuTutorial, UiButton::MenuHelp, UiButton::MenuQuit })
 			addButton(button);
-		centered(panel, "Enter: start", panel.y + panel.h - 22.0f, small_text_scale, text_dim);
+		centered(panel, "Enter: start  |  New here? Try the Tutorial", panel.y + panel.h - 22.0f, small_text_scale, text_dim);
 	}
 
 	// Help screen: the goal, how the colony works and the controls.
@@ -861,7 +920,8 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. Each Storage adds 100 item capacity. Switch buildings off in their popup to save power or stop filling the storage.",
 			"Build (B): pick a building in the panel, click to place, R rotates. Corridors are dragged from the base (R direction, Shift+R side). Blueprints are paid at placement and cannot be refunded.",
 			"Population: select a powered Landing Pad and press Call rocket (or L) to land the next 10 passengers of the Ark next to it.",
-			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling. Debug builds only: F1 free build, F2 needs full." };
+			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling. Debug builds only: F1 free build, F2 needs full.",
+			"New player? Choose Tutorial on the title screen: it guides you step by step while you play. Presenting? G toggles God Mode (free, instant building; H adds colonists, V wins at once)." };
 		float y = panel.y + 52.0f;
 		const float bottom = ui.getButtonRect(UiButton::HelpBack).y - 8.0f;
 		for (const char* paragraph : paragraphs)

@@ -64,7 +64,12 @@ enum class UiAction : std::uint8_t
 	ResumeGame,
 	RestartGame,
 	OpenMainMenu,
-	QuitGame
+	QuitGame,
+	// Tutorial (extra): the title's Tutorial button starts a game with the tutorial panel
+	// (ColonyUI already switched to Playing); Next skips the current step; End hides it.
+	StartTutorial,
+	TutorialNext,
+	TutorialEnd
 };
 
 // P10: which full screen is shown. Playing is the game with its HUD (the pause menu and
@@ -103,10 +108,11 @@ enum class UiButton : std::uint8_t
 	JobEngineer, JobMiner, JobFarmer,   // colonist popup only
 	ToggleBuilding,                     // P08 building popup, only for buildings with an operating cost
 	CallRocket,                         // P09 building popup, only for a completed Landing Pad
-	MenuStart, MenuHelp, MenuQuit,      // P10 title screen
+	MenuStart, MenuTutorial, MenuHelp, MenuQuit,   // P10 title screen (+ Tutorial)
 	PauseResume, PauseHelp, PauseRestart, PauseMainMenu, PauseQuit,   // P10 pause menu
 	HelpBack,                           // P10 help screen
 	OutcomeRestart, OutcomeMenu,        // P10 outcome panel (victory / defeat)
+	TutorialNext, TutorialEnd,          // tutorial panel (left, under the objectives)
 	Count, None
 };
 
@@ -222,6 +228,11 @@ public:
 	const UiRect& getHelpPanelRect() const { return help_panel; }
 	const UiRect& getOutcomePanelRect() const { return outcome_panel; }
 	const UiRect& getObjectivesRect() const { return objectives_panel; }
+	// Tutorial panel under the objectives box. Game says every frame whether the tutorial
+	// runs and whether it is on its final step (no Next button there).
+	void setTutorialVisible(bool visible, bool final_step = false) { tutorial_visible = visible; tutorial_final = final_step; }
+	bool isTutorialVisible() const { return tutorial_visible && screen == UiScreen::Playing; }
+	const UiRect& getTutorialRect() const { return tutorial_panel; }
 
 	// Short feedback line (command results, hints). update() counts real time down.
 	void showMessage(const std::string& text, float seconds = 4.0f);
@@ -290,6 +301,9 @@ private:
 	UiRect help_panel;
 	UiRect outcome_panel;
 	UiRect objectives_panel;
+	UiRect tutorial_panel;
+	bool tutorial_visible = false;
+	bool tutorial_final = false;
 	int ghost_quarter_turns = 0;
 	int corridor_side = 1;
 	std::vector<BuildMenuItem> build_items;

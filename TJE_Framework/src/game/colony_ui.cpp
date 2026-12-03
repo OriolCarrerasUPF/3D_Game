@@ -25,6 +25,9 @@ namespace
 	constexpr float objectives_height = 74.0f;
 	constexpr float menu_panel_width = 360.0f;
 	constexpr float menu_panel_height = 360.0f;
+	constexpr float tutorial_width = 300.0f;
+	constexpr float tutorial_height = 196.0f;
+	constexpr float tutorial_button_height = 24.0f;
 	constexpr float menu_button_height = 34.0f;
 	constexpr float menu_button_gap = 10.0f;
 	constexpr float help_panel_width = 780.0f;
@@ -98,6 +101,18 @@ void ColonyUI::layout(float new_width, float new_height)
 
 	// P10 objectives box under the resource bar, on the left (the popup is on the right).
 	objectives_panel = UiRect{ 10.0f, top_bar_height + resource_bar_height + 10.0f, std::min(objectives_width, width * 0.4f), objectives_height };
+	// Tutorial panel under it, with [Next] [End tutorial] along its bottom.
+	{
+		const float tutorial_y = objectives_panel.y + objectives_panel.h + 8.0f;
+		const float tutorial_h = std::max(std::min(tutorial_height, height - help_bar_height - tutorial_y - 8.0f), 60.0f);
+		tutorial_panel = UiRect{ 10.0f, tutorial_y, std::min(tutorial_width, width * 0.42f), tutorial_h };
+		const float gap = 8.0f;
+		const float button_w = (tutorial_panel.w - 24.0f - gap) * 0.5f;
+		const float button_y = tutorial_panel.y + tutorial_panel.h - tutorial_button_height - 8.0f;
+		buttons[static_cast<int>(UiButton::TutorialNext)] = UiRect{ tutorial_panel.x + 12.0f, button_y, button_w, tutorial_button_height };
+		buttons[static_cast<int>(UiButton::TutorialEnd)] =
+			UiRect{ tutorial_panel.x + 12.0f + button_w + gap, button_y, button_w, tutorial_button_height };
+	}
 
 	// P10 title and pause menus share one centred panel; buttons are stacked in it.
 	const float menu_w = std::min(menu_panel_width, width - 40.0f);
@@ -112,7 +127,7 @@ void ColonyUI::layout(float new_width, float new_height)
 			button_y += menu_button_height + menu_button_gap;
 		}
 	};
-	stack({ UiButton::MenuStart, UiButton::MenuHelp, UiButton::MenuQuit }, menu_panel.y + std::min(150.0f, menu_h * 0.42f));
+	stack({ UiButton::MenuStart, UiButton::MenuTutorial, UiButton::MenuHelp, UiButton::MenuQuit }, menu_panel.y + std::min(130.0f, menu_h * 0.36f));
 	stack({ UiButton::PauseResume, UiButton::PauseHelp, UiButton::PauseRestart, UiButton::PauseMainMenu, UiButton::PauseQuit },
 		menu_panel.y + std::min(64.0f, menu_h * 0.18f));
 
@@ -147,7 +162,7 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 {
 	switch (button)
 	{
-	case UiButton::MenuStart: case UiButton::MenuHelp: case UiButton::MenuQuit:
+	case UiButton::MenuStart: case UiButton::MenuTutorial: case UiButton::MenuHelp: case UiButton::MenuQuit:
 		return screen == UiScreen::Title;
 	case UiButton::PauseResume: case UiButton::PauseHelp: case UiButton::PauseRestart:
 	case UiButton::PauseMainMenu: case UiButton::PauseQuit:
@@ -170,6 +185,10 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 		return isBuildingToggleAvailable();
 	if (button == UiButton::CallRocket)
 		return isRocketCallAvailable();
+	if (button == UiButton::TutorialNext)
+		return isTutorialVisible() && !tutorial_final;
+	if (button == UiButton::TutorialEnd)
+		return isTutorialVisible();
 	return static_cast<int>(button) < static_cast<int>(UiButton::Count);
 }
 
@@ -306,6 +325,7 @@ bool ColonyUI::isPointerOverUi(float x, float y) const
 		return true;
 	return top_bar.contains(x, y) || resource_bar.contains(x, y) || help_bar.contains(x, y) ||
 		objectives_panel.contains(x, y) || (isOutcomeVisible() && outcome_panel.contains(x, y)) ||
+		(isTutorialVisible() && tutorial_panel.contains(x, y)) ||
 		(isPopupVisible() && popup.contains(x, y)) ||
 		(build_mode && build_panel.contains(x, y));
 }
@@ -418,7 +438,7 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 				setBuildMode(!build_mode);
 			else if (result.action == UiAction::CloseSelection)
 				clearSelection();
-			else if (result.action == UiAction::StartGame)
+			else if (result.action == UiAction::StartGame || result.action == UiAction::StartTutorial)
 				screen = UiScreen::Playing;
 			else if (result.action == UiAction::ShowHelp)
 			{
@@ -542,6 +562,7 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::ToggleBuilding: return "Switch off";
 	case UiButton::CallRocket: return "Call rocket (L)";
 	case UiButton::MenuStart: return "Start";
+	case UiButton::MenuTutorial: return "Tutorial";
 	case UiButton::MenuHelp: return "Help";
 	case UiButton::MenuQuit: return "Quit";
 	case UiButton::PauseResume: return "Resume";
@@ -552,6 +573,8 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::HelpBack: return "Back";
 	case UiButton::OutcomeRestart: return "Restart";
 	case UiButton::OutcomeMenu: return "Main menu";
+	case UiButton::TutorialNext: return "Next step";
+	case UiButton::TutorialEnd: return "End tutorial";
 	default: return "";
 	}
 }
@@ -572,6 +595,9 @@ UiAction ColonyUI::actionFor(UiButton button)
 	case UiButton::ToggleBuilding: return UiAction::ToggleBuilding;
 	case UiButton::CallRocket: return UiAction::CallRocket;
 	case UiButton::MenuStart: return UiAction::StartGame;
+	case UiButton::MenuTutorial: return UiAction::StartTutorial;
+	case UiButton::TutorialNext: return UiAction::TutorialNext;
+	case UiButton::TutorialEnd: return UiAction::TutorialEnd;
 	case UiButton::MenuHelp: return UiAction::ShowHelp;
 	case UiButton::PauseHelp: return UiAction::ShowHelp;
 	case UiButton::HelpBack: return UiAction::CloseHelp;

@@ -148,6 +148,7 @@ void ColonySimulation::reset()
 	uses_cargo_capacity = true;
 	infinite_resources = false;
 	infinite_needs = false;
+	god_mode = false;
 	next_building_id = 1;
 	work_revision = 0;
 	utilities = UtilitySnapshot();
@@ -961,6 +962,14 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 					colonist.needs = NeedValues();
 		++work_revision;
 		return finish(true, "ok", command.flag ? "DEV: colonists keep food, water and oxygen at 100" : "DEV: needs drain again");
+	case CommandKind::SetGodMode:
+		god_mode = command.flag;
+		++work_revision;
+		return finish(true, "ok", command.flag ? "GOD MODE on: building is free and instant (H: colonists, V: win)" : "GOD MODE off");
+	case CommandKind::GodFillPopulation:
+		return godFillPopulation();
+	case CommandKind::GodWin:
+		return godWin();
 	case CommandKind::SetBuildingEnabled:
 	{
 		// P08 (plan P08 item 7): the player's on/off switch for a building with an operating
@@ -2714,15 +2723,16 @@ PlacementResult ColonySimulation::validateConstruction(BuildingType type, Cell o
 		return result;
 	}
 	// Paid once at placement (plan P07); the check uses the inventory after earlier orders.
-	if (!infinite_resources && !inventory.has(def->cost))
+	if (!isBuildingFree() && !inventory.has(def->cost))
 	{
 		result.valid = false;
 		result.code = "cannot_afford";
 		result.reason = def->label + " costs " + costText(def->cost) + ": not enough in the inventory";
 		return result;
 	}
-	result.reason = infinite_resources ? "valid placement (free: infinite resources)" : "valid placement, costs " + costText(def->cost);
-	if (infinite_resources)
+	result.reason = god_mode ? "valid placement (free and instant: God Mode)"
+		: infinite_resources ? "valid placement (free: infinite resources)" : "valid placement, costs " + costText(def->cost);
+	if (isBuildingFree())
 		result.cost = ResourceAmounts();
 	return result;
 }
@@ -2939,8 +2949,8 @@ CorridorStripPreview ColonySimulation::previewCorridorStrip(Cell start, Cell cur
 		if (accepted[i])
 			ordered.push_back(preview.cells[i]);
 	preview.valid_cells.swap(ordered);
-	if (infinite_resources)
-		preview.cost = ResourceAmounts();   // dev tool (F1): the strip is free
+	if (isBuildingFree())
+		preview.cost = ResourceAmounts();   // dev tool (F1) or God Mode: the strip is free
 	preview.affordable = inventory.has(preview.cost);
 	const std::size_t skipped = preview.cells.size() - preview.valid_cells.size();
 	if (preview.valid_cells.empty())
@@ -2985,6 +2995,13 @@ CommandResult ColonySimulation::placeBuilding(BuildingType type, Cell origin, in
 	result.accepted = true;
 	result.code = "ok";
 	result.buildings.push_back(id);
+	if (god_mode)
+	{
+		completeBuilding(*findBuildingMutable(id));   // God Mode: no construction time
+		result.detail = "GOD: " + describeBuilding(id) + " built instantly";
+		evaluateOutcome();
+		return result;
+	}
 	result.detail = describeBuilding(id) + " placed (paid " + costText(placement.cost) + "): waiting for an Engineer";
 	return result;
 }
@@ -3012,6 +3029,14 @@ CommandResult ColonySimulation::placeCorridorStrip(Cell start, Cell cursor, bool
 			result.buildings.push_back(addBlueprint(BuildingType::Corridor, preview.results[i], 0, preview.cells[i]));
 	result.accepted = true;
 	result.code = "ok";
+	if (god_mode)
+	{
+		for (BuildingId id : result.buildings)   // God Mode: the whole strip completes at once, in drag order
+			if (BuildingRecord* building = findBuildingMutable(id))
+				completeBuilding(*building);
+		result.detail = "GOD: " + std::to_string(result.buildings.size()) + " corridor cells built instantly";
+		return result;
+	}
 	result.detail = std::to_string(result.buildings.size()) + " corridor blueprints placed (paid " + costText(preview.cost) + ")";
 	return result;
 }
@@ -3491,4 +3516,217 @@ void ColonySimulation::evaluateOutcome()
 	outcome_time = simulation_time;
 	for (ColonistRecord& colonist : colonists)
 		colonist.previous_position = colonist.position;   // nothing moves any more: no interpolation
+}
+
+// ---------------------------------------------------------------------------- God Mode (presentation tool)
+
+std::vector<Cell> ColonySimulation::godSpawnCells(int count) const
+{
+	// Free walkable cells outside the domes, nearest first by a breadth-first search over
+	// the steps colonists may take, starting at the completed Landing Pads' access cells,
+	// the outer cells of the Exit Doors and the cells of living colonists outside a dome.
+	std::vector<Cell> chosen;
+	const int width = grid.getWidth();
+	const int height = grid.getHeight();
+	if (count <= 0 || width <= 0 || height <= 0)
+		return chosen;
+	auto index = [width](Cell cell) { return static_cast<std::size_t>(cell.z * width + cell.x); };
+	auto open = [this](Cell cell) { return grid.inBounds(cell) && grid.isWalkable(cell) && grid.getRoom(cell) == 0; };
+	std::vector<std::uint8_t> seen(static_cast<std::size_t>(width * height), 0);
+	std::vector<std::uint8_t> taken(static_cast<std::size_t>(width * height), 0);
+	for (const ColonistRecord& colonist : colonists)
+		if (colonist.state != ColonistState::Dead && grid.inBounds(colonist.last_cell))
+			taken[index(colonist.last_cell)] = 1;
+
+	std::vector<Cell> frontier;
+	auto seed = [&](Cell cell) {
+		if (open(cell) && !seen[index(cell)])
+		{
+			seen[index(cell)] = 1;
+			frontier.push_back(cell);
+		}
+	};
+	for (const BuildingRecord& building : buildings)
+		if (building.isComplete() && building.type == BuildingType::LandingPad)
+			for (Cell cell : building.access_cells)
+				seed(cell);
+	for (const BuildingRecord& building : buildings)
+		if (building.isComplete() && building.door_index)
+			for (const DoorPortal& crossing : building.crossings)
+				seed(crossing.outside);
+	for (const ColonistRecord& colonist : colonists)
+		if (colonist.state != ColonistState::Dead)
+			seed(colonist.last_cell);
+	if (frontier.empty())
+		seed(Cell{ width / 2, height / 2 });
+
+	const Cell steps[] = { Cell{ 1, 0 }, Cell{ -1, 0 }, Cell{ 0, 1 }, Cell{ 0, -1 } };
+	for (std::size_t head = 0; head < frontier.size() && static_cast<int>(chosen.size()) < count; ++head)
+	{
+		const Cell cell = frontier[head];
+		const BuildingRecord* building = buildingAt(cell);
+		const BuildingDefinition* def = building ? findDefinition(building->type) : nullptr;
+		const bool free_ground = !building || (def && def->hasWalkableFootprint());
+		if (free_ground && !taken[index(cell)] && !isDoorCell(cell))
+			chosen.push_back(cell);
+		for (Cell step : steps)
+		{
+			const Cell next{ cell.x + step.x, cell.z + step.z };
+			if (!open(next) || seen[index(next)] || !grid.canStep(cell, next))
+				continue;
+			seen[index(next)] = 1;
+			frontier.push_back(next);
+		}
+	}
+	return chosen;
+}
+
+CommandResult ColonySimulation::godFillPopulation()
+{
+	CommandResult result;
+	auto finish = [&result](bool accepted, const std::string& code, const std::string& detail) {
+		result.accepted = accepted;
+		result.code = code;
+		result.detail = detail;
+		return result;
+	};
+	if (!god_mode)
+		return finish(false, "god_mode_off", "God Mode is off (press G)");
+	const int living = countLiving();
+	const int needed = scenario.victory_population - living;
+	if (needed <= 0)
+	{
+		evaluateOutcome();
+		return finish(true, "ok", "GOD: " + std::to_string(living) + " colonists already live" +
+			(hasCompleteBeacon() ? std::string() : std::string("; complete a Haven Beacon to win (V does both)")));
+	}
+	const std::vector<Cell> cells = godSpawnCells(needed);
+	if (cells.empty())
+		return finish(false, "no_room", "GOD: no free cell to place colonists");
+
+	Job job = scenario.arrival_default_job;
+	const ColonistRoleDefinition* role = definitions.colonists.findRole(job);
+	if (!role)
+	{
+		job = Job::Engineer;
+		role = definitions.colonists.findRole(job);
+	}
+	const std::vector<std::string>& names = definitions.colonists.getNames();
+	ColonistId next_id = INVALID_COLONIST;
+	for (const ColonistRecord& colonist : colonists)
+		next_id = std::max(next_id, colonist.id);
+	for (Cell cell : cells)
+	{
+		ColonistRecord colonist;
+		colonist.id = ++next_id;
+		colonist.name = colonists.size() < names.size() ? names[colonists.size()] : "Colonist " + std::to_string(colonist.id);
+		colonist.job = job;
+		colonist.needs = NeedValues();
+		colonist.move_speed = role ? role->move_speed : 1.5f;
+		colonist.last_cell = cell;
+		colonist.work_cell = cell;
+		colonist.position = grid.cellCenter(cell);
+		colonist.previous_position = colonist.position;
+		colonist.status = "placed by God Mode";
+		colonists.push_back(colonist);
+		result.colonists.push_back(colonist.id);
+	}
+	const int spawned = static_cast<int>(cells.size());
+	ark_passengers -= std::min(spawned, std::max(ark_passengers, 0));   // they came from the Ark
+	result.cell = cells.front();
+	plan_dirty = true;
+	++work_revision;
+	evaluateOutcome();
+	std::string detail = "GOD: " + std::to_string(spawned) + " colonists placed (" + std::to_string(countLiving()) + "/" +
+		std::to_string(scenario.victory_population) + " living)";
+	if (outcome == Outcome::Playing && !hasCompleteBeacon())
+		detail += "; complete a Haven Beacon to win";
+	return finish(true, "ok", detail);
+}
+
+CommandResult ColonySimulation::godWin()
+{
+	CommandResult result;
+	if (!god_mode)
+	{
+		result.code = "god_mode_off";
+		result.detail = "God Mode is off (press G)";
+		return result;
+	}
+	std::vector<BuildingId> beacons;
+	if (!hasCompleteBeacon())
+	{
+		// A Haven Beacon blueprint placed before God Mode: finish it.
+		for (BuildingRecord& building : buildings)
+			if (building.type == BuildingType::HavenBeacon && !building.isComplete())
+			{
+				completeBuilding(building);
+				beacons.push_back(building.id);
+				break;
+			}
+	}
+	if (!hasCompleteBeacon())
+	{
+		// Otherwise place one on the first valid origin nearest to the colony's buildings.
+		const BuildingDefinition* def = findDefinition(BuildingType::HavenBeacon);
+		const int width = grid.getWidth();
+		const int height = grid.getHeight();
+		float cx = width * 0.5f;
+		float cz = height * 0.5f;
+		int counted = 0;
+		float sx = 0.0f, sz = 0.0f;
+		for (const BuildingRecord& building : buildings)
+			if (building.isComplete())
+			{
+				sx += static_cast<float>(building.origin.x);
+				sz += static_cast<float>(building.origin.z);
+				++counted;
+			}
+		if (counted > 0)
+		{
+			cx = sx / counted;
+			cz = sz / counted;
+		}
+		const int half_w = def ? def->footprint_width / 2 : 5;
+		const int half_h = def ? def->footprint_height / 2 : 5;
+		std::vector<std::pair<float, Cell>> candidates;
+		candidates.reserve(static_cast<std::size_t>(std::max(width * height, 0)));
+		for (int z = 0; z < height; ++z)
+			for (int x = 0; x < width; ++x)
+			{
+				const float dx = static_cast<float>(x + half_w) - cx;
+				const float dz = static_cast<float>(z + half_h) - cz;
+				candidates.push_back({ dx * dx + dz * dz, Cell{ x, z } });
+			}
+		std::stable_sort(candidates.begin(), candidates.end(),
+			[](const std::pair<float, Cell>& a, const std::pair<float, Cell>& b) { return a.first < b.first; });
+		bool placed = false;
+		for (const auto& candidate : candidates)
+		{
+			if (!validateConstruction(BuildingType::HavenBeacon, candidate.second, 0).valid)
+				continue;
+			const CommandResult beacon = placeBuilding(BuildingType::HavenBeacon, candidate.second, 0);
+			if (beacon.accepted)
+			{
+				beacons.insert(beacons.end(), beacon.buildings.begin(), beacon.buildings.end());
+				placed = true;
+				break;
+			}
+		}
+		if (!placed)
+		{
+			result.code = "no_room";
+			result.detail = "GOD: no free area for a Haven Beacon: place one yourself (it is free) and press V again";
+			return result;
+		}
+	}
+	result = godFillPopulation();
+	result.buildings.insert(result.buildings.begin(), beacons.begin(), beacons.end());
+	if (outcome == Outcome::Victory)
+	{
+		result.accepted = true;
+		result.code = "ok";
+		result.detail = "GOD: Haven Beacon complete and " + std::to_string(countLiving()) + " colonists alive: victory";
+	}
+	return result;
 }

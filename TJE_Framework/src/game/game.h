@@ -19,6 +19,7 @@
 #include "game_definitions.h"
 #include "picking.h"
 #include "strategy_camera.h"
+#include "tutorial.h"
 
 #include <memory>
 #include <string>
@@ -57,6 +58,7 @@ public:
 	ColonySimulation simulation;
 	StrategyCamera strategy_camera;
 	ColonyUI ui;
+	Tutorial tutorial;   // extra: interactive tutorial started from the title screen
 	std::unique_ptr<ColonyUIRenderer> ui_renderer;
 	bool scene_stats_logged;
 
@@ -122,6 +124,7 @@ private:
 	const BuildingRecord* selectedLandingPad() const;
 	void callRocketFromSelection();
 	HudInfo makeHudInfo() const;
+	void updateTutorial(float real_dt);
 
 	std::vector<GameCommand> command_queue;
 	// P10: the scenario as loaded at startup, used again by Restart and Main menu.

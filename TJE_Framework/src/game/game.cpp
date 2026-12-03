@@ -250,6 +250,10 @@ void Game::updateCamera(float real_dt)
 		input.pan_right += edge_right;
 	}
 
+	// Tutorial: the first step asks the player to move the camera.
+	if (input.pan_forward != 0.0f || input.pan_right != 0.0f || input.rotate != 0.0f || input.zoom_notches != 0.0f ||
+		input.drag_pixels.x != 0.0f || input.drag_pixels.y != 0.0f)
+		tutorial.notify(TutorialEvent::CameraMoved);
 	strategy_camera.update(input, real_dt);
 	applyCameraToFramework();
 }
@@ -343,6 +347,7 @@ void Game::update(double seconds_elapsed)
 	ui.setRocketCallAvailable(selectedLandingPad() != nullptr);
 	// P10: the outcome panel (with Restart and Main menu) shows once the game is over.
 	ui.setOutcomeVisible(simulation.isGameOver());
+	updateTutorial(real_dt);
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
 	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
@@ -518,6 +523,11 @@ void Game::applyQueuedCommands()
 		else if (command.kind == CommandKind::PlaceBuilding || command.kind == CommandKind::PlaceCorridorStrip)
 			playSound("build");
 		else if (command.kind == CommandKind::CallRocket)
+		{
+			playSound("rocket");
+			tutorial.notify(TutorialEvent::RocketCalled);
+		}
+		else if (command.kind == CommandKind::GodFillPopulation || command.kind == CommandKind::GodWin)
 			playSound("rocket");
 	}
 }
@@ -623,13 +633,28 @@ void Game::handleUiAction(UiAction action)
 		break;
 	// P10 screens and menus (ColonyUI already switched its screen where it owns it).
 	case UiAction::StartGame:
+		tutorial.stop();
 		ui.showMessage("Build an Exit Door, power and life support before the suits run out. Help: Esc > Help", 6.0f);
+		break;
+	case UiAction::StartTutorial:   // ColonyUI already switched to Playing; the colony is the fresh title one
+		tutorial.start();
+		ui.showMessage("Tutorial: follow the steps on the left. It moves on as you play.", 5.0f);
+		break;
+	case UiAction::TutorialNext:
+		tutorial.skipStep();
+		break;
+	case UiAction::TutorialEnd:
+		tutorial.stop();
+		ui.showMessage("Tutorial ended. The rules are in Esc > Help.");
 		break;
 	case UiAction::RestartGame:
 		restartGame();
+		if (tutorial.isActive())
+			tutorial.start();   // a restarted tutorial game starts the tutorial again
 		ui.showMessage("Restarted");
 		break;
 	case UiAction::OpenMainMenu:
+		tutorial.stop();
 		restartGame();
 		ui.showTitle();
 		break;
@@ -723,9 +748,49 @@ ColonistId Game::getDebugColonist() const
 	return simulation.getColonists().empty() ? INVALID_COLONIST : simulation.getColonists().front().id;
 }
 
+void Game::updateTutorial(float real_dt)
+{
+	// Extra: the tutorial panel follows what the player does. Actions count only while
+	// playing (not behind the menus); the colony's buildings are read from the simulation.
+	ui.setTutorialVisible(tutorial.isActive(), tutorial.isActive() && tutorial.isFinalStep());
+	if (!tutorial.isActive() || ui.isModal())
+		return;
+	if (ui.getSelectedColonist() != INVALID_COLONIST)
+		tutorial.notify(TutorialEvent::ColonistSelected);
+	if (ui.isBuildMode())
+		tutorial.notify(TutorialEvent::BuildMenuOpened);
+	if (tutorial.update(simulation, real_dt) > 0)
+		playSound("ui_click");
+	ui.setTutorialVisible(true, tutorial.isFinalStep());
+	// A new step opens the build-panel tab of the building it asks for (highlighted there).
+	if (tutorial.takeStepChanged() && tutorial.getStep().has_building)
+		for (const BuildMenuItem& item : ui.getBuildMenu())
+			if (item.type == tutorial.getStep().building)
+			{
+				ui.setBuildTab(item.tab);
+				break;
+			}
+}
+
 HudInfo Game::makeHudInfo() const
 {
 	HudInfo hud;
+	hud.real_time = time;
+	if (tutorial.isActive())
+	{
+		const TutorialStep& step = tutorial.getStep();
+		hud.tutorial_active = true;
+		hud.tutorial_step = tutorial.getStepIndex();
+		hud.tutorial_steps = Tutorial::getStepCount();
+		hud.tutorial_title = step.title;
+		hud.tutorial_text = step.text;
+		hud.tutorial_progress = tutorial.getProgress(simulation);
+		if (tutorial.getRecentlyCompletedSeconds() > 0.0f)
+			hud.tutorial_done = tutorial.getRecentlyCompleted();
+		hud.tutorial_has_building = step.has_building;
+		hud.tutorial_building = step.building;
+		hud.tutorial_highlight_build = step.highlight_build_button;
+	}
 	hud.simulation_seconds = simulation.getSimulationTime();
 	hud.paused = speed_level == 0;
 	hud.speed_level = std::max(speed_level, 1);
@@ -829,6 +894,11 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 		}
 		break;
 	case SDLK_l: callRocketFromSelection(); break;   // P09: GDD shortcut, Landing Pad selected
+		// God Mode (presentation tool, every build): G toggles it; while on, building is free
+		// and instant, H adds colonists up to the victory population and V wins at once.
+	case SDLK_g: queueCommand(GameCommand::setGodMode(!simulation.hasGodMode())); break;
+	case SDLK_h: queueCommand(GameCommand::godFillPopulation()); break;
+	case SDLK_v: queueCommand(GameCommand::godWin()); break;
 	case SDLK_SPACE: togglePause(); break;
 	case SDLK_MINUS: case SDLK_KP_MINUS: setSpeedLevel(speed_level - 1); break;
 	case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setSpeedLevel(speed_level + 1); break;

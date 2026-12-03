@@ -422,6 +422,15 @@ public:
 	bool hasInfiniteResources() const { return infinite_resources; }
 	bool hasInfiniteNeeds() const { return infinite_needs; }
 
+	// ---- God Mode (presentation tool, key G in every build) --------------------------
+	// While on, every build order is free (the inventory is not touched) and completes at
+	// once, with no Engineer. H places colonists until the victory population is alive;
+	// V also completes a Haven Beacon first (placing one if needed), so the game is won.
+	// Off at start and on reset.
+	bool hasGodMode() const { return god_mode; }
+	// True when construction costs nothing (God Mode or the F1 dev tool).
+	bool isBuildingFree() const { return infinite_resources || god_mode; }
+
 	// Changes a colonist's role, releasing its work slot first (plan C6.1).
 	bool assignJob(ColonistId id, Job job, std::string& reason);
 
@@ -520,6 +529,11 @@ private:
 	CommandResult callRocket(BuildingId pad_id);
 	// P09: defeat (nobody alive) or victory (Beacon complete and enough colonists); once set it stays.
 	void evaluateOutcome();
+	// God Mode helpers: free cells near the pads, doors and colonists (BFS, deterministic),
+	// spawning colonists there, and finding/placing a Haven Beacon near the colony.
+	std::vector<Cell> godSpawnCells(int count) const;
+	CommandResult godFillPopulation();
+	CommandResult godWin();
 	void recomputeCapacity();
 	void updateProduction(BuildingRecord& building, float dt);
 
@@ -532,6 +546,7 @@ private:
 	bool uses_cargo_capacity = true;
 	bool infinite_resources = false;   // dev tool (F1)
 	bool infinite_needs = false;       // dev tool (F2)
+	bool god_mode = false;             // presentation tool (G)
 	int ark_passengers = 0;            // P09: still aboard
 	Outcome outcome = Outcome::Playing;
 	double outcome_time = 0.0;         // simulation time when the outcome was reached

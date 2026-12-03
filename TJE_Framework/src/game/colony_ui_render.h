@@ -38,6 +38,18 @@ struct HudInfo
 	// P11 frustum rejection of the last frame (debug overlay).
 	std::size_t drawn_views = 0;
 	std::size_t culled_views = 0;
+	float real_time = 0.0f;          // seconds since start (UI pulses, also while paused)
+	// Tutorial panel (Game fills it from Tutorial while it runs).
+	bool tutorial_active = false;
+	int tutorial_step = 0;           // 0-based
+	int tutorial_steps = 0;
+	std::string tutorial_title;
+	std::string tutorial_text;
+	std::string tutorial_progress;
+	std::string tutorial_done;       // title of the step just completed ("" = none)
+	bool tutorial_has_building = false;
+	BuildingType tutorial_building = BuildingType::Storage;
+	bool tutorial_highlight_build = false;
 };
 
 class ColonyUIRenderer

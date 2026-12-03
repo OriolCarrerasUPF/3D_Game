@@ -222,7 +222,10 @@ enum class CommandKind : std::uint8_t
 	SetInfiniteResources,      // dev tool (F1): construction is free and never refused for its cost
 	SetInfiniteNeeds,          // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
 	SetBuildingEnabled,        // P08: switch a completed building with an operating cost on/off (building, flag)
-	CallRocket                 // P09: a completed, powered Landing Pad brings one batch of Ark passengers (building)
+	CallRocket,                // P09: a completed, powered Landing Pad brings one batch of Ark passengers (building)
+	SetGodMode,                // presentation tool (G): building is free and instant (flag)
+	GodFillPopulation,         // presentation tool (H, God Mode only): colonists appear until the victory population lives
+	GodWin                     // presentation tool (V, God Mode only): complete a Haven Beacon and fill the population
 };
 
 struct GameCommand
@@ -314,6 +317,25 @@ struct GameCommand
 		GameCommand command;
 		command.kind = CommandKind::CallRocket;
 		command.building = landing_pad;
+		return command;
+	}
+	static GameCommand setGodMode(bool enabled)
+	{
+		GameCommand command;
+		command.kind = CommandKind::SetGodMode;
+		command.flag = enabled;
+		return command;
+	}
+	static GameCommand godFillPopulation()
+	{
+		GameCommand command;
+		command.kind = CommandKind::GodFillPopulation;
+		return command;
+	}
+	static GameCommand godWin()
+	{
+		GameCommand command;
+		command.kind = CommandKind::GodWin;
 		return command;
 	}
 	static GameCommand assignJob(ColonistId id, Job new_job)
