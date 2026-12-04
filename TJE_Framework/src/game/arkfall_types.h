@@ -219,8 +219,6 @@ enum class CommandKind : std::uint8_t
 	AssignJob,                 // P05: change a colonist's role (releases its work slot)
 	PlaceBuilding,             // P07: pay and place one blueprint (type, origin, quarter turns)
 	PlaceCorridorStrip,        // P07: pay and place a dragged 2-cell corridor strip (start, cursor, orientation, side)
-	SetInfiniteResources,      // dev tool (F1): construction is free and never refused for its cost
-	SetInfiniteNeeds,          // dev tool (F2): every living colonist keeps Hunger, Thirst and Oxygen at 100
 	SetBuildingEnabled,        // P08: switch a completed building with an operating cost on/off (building, flag)
 	CallRocket,                // P09: a completed, powered Landing Pad brings one batch of Ark passengers (building)
 	SetGodMode,                // presentation tool (G): building is free and instant (flag)
@@ -288,20 +286,6 @@ struct GameCommand
 		command.cell_to = cursor;
 		command.side = lane_side < 0 ? -1 : 1;
 		command.along_x = runs_along_x;
-		return command;
-	}
-	static GameCommand setInfiniteResources(bool enabled)
-	{
-		GameCommand command;
-		command.kind = CommandKind::SetInfiniteResources;
-		command.flag = enabled;
-		return command;
-	}
-	static GameCommand setInfiniteNeeds(bool enabled)
-	{
-		GameCommand command;
-		command.kind = CommandKind::SetInfiniteNeeds;
-		command.flag = enabled;
 		return command;
 	}
 	static GameCommand setBuildingEnabled(BuildingId id, bool enabled)

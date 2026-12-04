@@ -152,8 +152,8 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
 		"Esc/right-click cancel; colonist popup: role buttons; building popup: Switch off/on; "
 		"Landing Pad selected: Call rocket button or L" << std::endl;
-	std::cout << " + Debug keys: F1 infinite resources, F2 needs always full, F3 overlay, F4 obstacle ahead of the colonist, F6 clear obstacles, "
-		"F7 open/close Exit Door, F8 edge scrolling" << std::endl;
+	std::cout << " + Keys: G God Mode (H colonists, V victory), F3 overlay; Debug builds: F4 obstacle ahead of the colonist, F6 clear obstacles, "
+		"F7 open/close Exit Door; F8 edge scrolling" << std::endl;
 }
 
 Game::~Game()
@@ -904,13 +904,10 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 	case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: setSpeedLevel(speed_level + 1); break;
 		// P03 navigation debug keys (the GDD controls leave F3-F8 free); gameplay
 		// changes go through the command queue like any player order.
-		// Development tools: F1 infinite resources (free building), F2 needs always at 100.
-		// P11: the dev tools and the P03 navigation debug keys exist only in Debug builds,
-		// so a Release game is won or lost without them.
+		// P11: the P03 navigation debug keys exist only in Debug builds. (The old F1/F2 dev
+		// tools were replaced by God Mode, G.)
 	case SDLK_F3: handleUiAction(UiAction::ToggleOverlay); break;
 #ifndef NDEBUG
-	case SDLK_F1: queueCommand(GameCommand::setInfiniteResources(!simulation.hasInfiniteResources())); break;
-	case SDLK_F2: queueCommand(GameCommand::setInfiniteNeeds(!simulation.hasInfiniteNeeds())); break;
 	case SDLK_F4: queueCommand(GameCommand::placeDebugObstacleAhead(getDebugColonist())); break;
 	case SDLK_F6: queueCommand(GameCommand::clearDebugObstacles()); break;
 	case SDLK_F7:

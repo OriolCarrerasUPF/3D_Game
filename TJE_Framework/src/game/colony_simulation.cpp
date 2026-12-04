@@ -146,8 +146,6 @@ void ColonySimulation::reset()
 	buildings.clear();
 	inventory = Inventory();
 	uses_cargo_capacity = true;
-	infinite_resources = false;
-	infinite_needs = false;
 	god_mode = false;
 	next_building_id = 1;
 	work_revision = 0;
@@ -950,18 +948,6 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 		++work_revision;
 		return finish(true, "ok", colonist->name + " is now a " + roleName(command.job));
 	}
-	case CommandKind::SetInfiniteResources:
-		infinite_resources = command.flag;
-		++work_revision;
-		return finish(true, "ok", command.flag ? "DEV: infinite resources on (building is free)" : "DEV: infinite resources off");
-	case CommandKind::SetInfiniteNeeds:
-		infinite_needs = command.flag;
-		if (infinite_needs)
-			for (ColonistRecord& colonist : colonists)
-				if (colonist.state != ColonistState::Dead)
-					colonist.needs = NeedValues();
-		++work_revision;
-		return finish(true, "ok", command.flag ? "DEV: colonists keep food, water and oxygen at 100" : "DEV: needs drain again");
 	case CommandKind::SetGodMode:
 		god_mode = command.flag;
 		++work_revision;
@@ -2013,12 +1999,6 @@ void ColonySimulation::decayNeeds(ColonistRecord& colonist, float dt)
 	// The temporary P03 scripted walker has no needs.
 	if (colonist.state == ColonistState::Dead || colonist.has_debug_route)
 		return;
-	// Dev tool (F2): needs stay full, so nothing ever becomes urgent.
-	if (infinite_needs)
-	{
-		colonist.needs = NeedValues();
-		return;
-	}
 	for (NeedType need : need_order)
 	{
 		float& value = needRef(colonist.needs, need);
@@ -2723,16 +2703,15 @@ PlacementResult ColonySimulation::validateConstruction(BuildingType type, Cell o
 		return result;
 	}
 	// Paid once at placement (plan P07); the check uses the inventory after earlier orders.
-	if (!isBuildingFree() && !inventory.has(def->cost))
+	if (!god_mode && !inventory.has(def->cost))
 	{
 		result.valid = false;
 		result.code = "cannot_afford";
 		result.reason = def->label + " costs " + costText(def->cost) + ": not enough in the inventory";
 		return result;
 	}
-	result.reason = god_mode ? "valid placement (free and instant: God Mode)"
-		: infinite_resources ? "valid placement (free: infinite resources)" : "valid placement, costs " + costText(def->cost);
-	if (isBuildingFree())
+	result.reason = god_mode ? "valid placement (free and instant: God Mode)" : "valid placement, costs " + costText(def->cost);
+	if (god_mode)
 		result.cost = ResourceAmounts();
 	return result;
 }
@@ -2949,8 +2928,8 @@ CorridorStripPreview ColonySimulation::previewCorridorStrip(Cell start, Cell cur
 		if (accepted[i])
 			ordered.push_back(preview.cells[i]);
 	preview.valid_cells.swap(ordered);
-	if (isBuildingFree())
-		preview.cost = ResourceAmounts();   // dev tool (F1) or God Mode: the strip is free
+	if (god_mode)
+		preview.cost = ResourceAmounts();   // God Mode: the strip is free
 	preview.affordable = inventory.has(preview.cost);
 	const std::size_t skipped = preview.cells.size() - preview.valid_cells.size();
 	if (preview.valid_cells.empty())

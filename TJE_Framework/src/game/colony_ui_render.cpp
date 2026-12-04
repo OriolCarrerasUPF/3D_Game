@@ -173,10 +173,6 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		(hud.paused ? std::string("PAUSED") : "x" + std::to_string(hud.speed_level));
 	if (hud.has_door)
 		line += std::string("  |  Door ") + (hud.door_open ? "open" : "closed");
-	// Development tools (F1 / F2) are always visible while on, so they are never forgotten.
-	if (simulation.hasInfiniteResources() || simulation.hasInfiniteNeeds())
-		line += std::string("  |  DEV:") + (simulation.hasInfiniteResources() ? " free build (F1)" : "") +
-			(simulation.hasInfiniteNeeds() ? " needs full (F2)" : "");
 	// God Mode (presentation tool) is always announced while on.
 	if (simulation.hasGodMode())
 		line = "GOD MODE (G)  |  " + line;
@@ -799,7 +795,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		texts.push_back({ 8.0f, y, fitText(hud.gpu_stats, width - 16.0f, small_text_scale), text_white, small_text_scale });
 		texts.push_back({ 8.0f, y - 16.0f, fitText("Nav revision " + std::to_string(hud.navigation_revision) +
 			"  |  Views drawn " + std::to_string(hud.drawn_views) + ", culled " + std::to_string(hud.culled_views) +
-			"  |  Debug build: F1 free build  F2 full needs  F4 obstacle  F6 clear  F7 door  |  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
+			"  |  Debug build: F4 obstacle  F6 clear  F7 door  |  F8 edge scroll: " + (hud.edge_scroll ? "on" : "off"),
 			width - 16.0f, small_text_scale), text_dim, small_text_scale });
 	}
 
@@ -920,7 +916,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. Each Storage adds 100 item capacity. Switch buildings off in their popup to save power or stop filling the storage.",
 			"Build (B): pick a building in the panel, click to place, R rotates. Corridors are dragged from the base (R direction, Shift+R side). Blueprints are paid at placement and cannot be refunded.",
 			"Population: select a powered Landing Pad and press Call rocket (or L) to land the next 10 passengers of the Ark next to it.",
-			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling. Debug builds only: F1 free build, F2 needs full.",
+			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling.",
 			"New player? Choose Tutorial on the title screen: it guides you step by step while you play. Presenting? G toggles God Mode (free, instant building; H adds colonists, V wins at once)." };
 		float y = panel.y + 52.0f;
 		const float bottom = ui.getButtonRect(UiButton::HelpBack).y - 8.0f;

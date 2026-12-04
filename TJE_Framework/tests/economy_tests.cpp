@@ -279,7 +279,6 @@ TEST_CASE("economy: every completed Storage adds 100 capacity, a blueprint adds 
 	ColonySimulation simulation;
 	if (!start(simulation, economyScenario()))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	const CommandResult placed = simulation.apply(GameCommand::placeBuilding(BuildingType::Storage, Cell{ 46, 32 }, 0));
 	CHECK(placed.accepted);
 	if (!placed.accepted)
@@ -347,7 +346,6 @@ TEST_CASE("economy: switching a mine off frees its workers at once and keeps its
 	ColonySimulation simulation;
 	if (!start(simulation, economyScenario(), false))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	const BuildingId mine_id = idOf(simulation, BuildingType::IronMine);
 	const BuildingRecord* mine = simulation.findBuilding(mine_id);
 	// Run until Miners are present and a cycle is under way.
@@ -421,7 +419,6 @@ TEST_CASE("economy: a saturated Storage recovers with a new Storage and the on/o
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	run(simulation, 60.0f);
 	const Inventory& inventory = simulation.getInventory();
 	CHECK_EQ(inventory.get(ResourceType::Aurite), 0);
@@ -525,7 +522,6 @@ TEST_CASE("economy: Engineers run the Aurite Processor, Miners never do")
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	isolateAurite(simulation);
 	run(simulation, 60.0f);
 	const BuildingRecord* processor = first(simulation, BuildingType::AuriteProcessor);
@@ -557,7 +553,6 @@ TEST_CASE("economy: construction first - an Engineer leaves the Aurite Processor
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	isolateAurite(simulation);
 	run(simulation, 40.0f);
 	const BuildingRecord* processor = first(simulation, BuildingType::AuriteProcessor);
@@ -595,7 +590,6 @@ TEST_CASE("economy: an Engineer that cannot reach a blueprint keeps processing")
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	isolateAurite(simulation);
 	run(simulation, 40.0f);
 	const BuildingRecord* processor = first(simulation, BuildingType::AuriteProcessor);

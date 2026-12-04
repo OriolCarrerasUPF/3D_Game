@@ -359,13 +359,12 @@ TEST_CASE("outcome: refused calls change nothing")
 		expectRefused(no_passengers, padId(no_passengers), "no_passengers");
 	}
 
-	// A blueprint pad cannot be called (free build, so it is placed but not built yet).
+	// A blueprint pad cannot be called (placed and paid, but not built yet).
 	Json no_pad = arrivalsDoc();
 	no_pad["initialBuildings"].erase(no_pad["initialBuildings"].size() - 1);
 	ColonySimulation blueprint;
 	if (start(blueprint, no_pad))
 	{
-		CHECK(blueprint.apply(GameCommand::setInfiniteResources(true)).accepted);
 		const CommandResult placed = blueprint.apply(GameCommand::placeBuilding(BuildingType::LandingPad, Cell{ 14, 34 }, 0));
 		CHECK(placed.accepted && placed.buildings.size() == 1);
 		if (placed.accepted)
@@ -429,10 +428,10 @@ TEST_CASE("outcome: defeat when the last colonist dies, then the colony is froze
 	const double time = simulation.getSimulationTime();
 	run(simulation, 5.0f);
 	CHECK_NEAR(simulation.getSimulationTime(), time, 1e-9);
-	const CommandResult refused = simulation.apply(GameCommand::setInfiniteResources(true));
+	const CommandResult refused = simulation.apply(GameCommand::setGodMode(true));
 	CHECK(!refused.accepted);
 	CHECK_EQ(refused.code, std::string("game_over"));
-	CHECK(!simulation.hasInfiniteResources());
+	CHECK(!simulation.hasGodMode());
 	CHECK_EQ(simulation.getArkPassengers(), 188);
 }
 
@@ -475,12 +474,12 @@ TEST_CASE("outcome: Beacon first, then the 100th colonist wins")
 TEST_CASE("outcome: 100 colonists first, then the completed Beacon wins")
 {
 	ColonySimulation simulation;
-	if (!start(simulation, arrivalsDoc()))
+	// The Beacon's 300 Aurite is given at the start, so this is only about the order of the
+	// conditions (its blueprint still takes 60 s to build).
+	Json rich = arrivalsDoc();
+	rich["initialInventory"]["aurite"] = 300;
+	if (!start(simulation, rich))
 		return;
-	// Dev tools keep this about the order of the conditions: free building (the Beacon costs
-	// 300 Aurite) and full needs (100 colonists share one Oxygenator here).
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	simulation.tick(dt);
 	const BuildingId pad = padId(simulation);
 	while (simulation.getArkPassengers() > 0)

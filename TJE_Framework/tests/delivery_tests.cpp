@@ -105,7 +105,7 @@ TEST_CASE("delivery: a full win with player orders only (dev/arrivals.json)")
 	CHECK_EQ(log.rocket_calls, 9);
 	CHECK(simulation.getOutcome() == Outcome::Victory);
 	CHECK_EQ(simulation.countLiving(), 100);
-	CHECK(!simulation.hasInfiniteResources() && !simulation.hasInfiniteNeeds());
+	CHECK(!simulation.hasGodMode());
 }
 
 TEST_CASE("delivery: a deliberate defeat - the shipped start left alone")

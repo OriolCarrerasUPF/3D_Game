@@ -86,6 +86,8 @@ public:
 	const WorkRules& getWorkRules() const { return work_rules; }
 	// Tests replace the planning rules (or switch them off) without writing a file.
 	void setWorkRules(const WorkRules& rules) { work_rules = rules; }
+	// Tests that are only about the economy stop the needs from draining the same way.
+	void setNeedRules(const NeedRules& rules) { need_rules = rules; }
 
 private:
 	std::filesystem::path source_path;

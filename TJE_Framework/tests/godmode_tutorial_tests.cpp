@@ -235,7 +235,7 @@ TEST_CASE("tutorial: steps move on with the player's actions and the colony's bu
 	CHECK(tutorial.getStep().building == BuildingType::SolarPanel);
 
 	// Buildings placed ahead are counted: the Solar Panel and the Water Extractor steps pass together.
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
+	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);
 	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0)).accepted);
 	bool water = false;
 	for (int z = 40; z < 60 && !water; z += 5)

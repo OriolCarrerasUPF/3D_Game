@@ -29,6 +29,16 @@ namespace
 		return definitions;
 	}
 
+	// The economy tests here are about work, not survival: needs never drain.
+	GameDefinitions economyDefinitions()
+	{
+		GameDefinitions definitions = shippedDefinitions();
+		NeedRules needs = definitions.colonists.getNeedRules();
+		needs.hunger_drain = needs.thirst_drain = needs.oxygen_drain = 0.0f;
+		definitions.colonists.setNeedRules(needs);
+		return definitions;
+	}
+
 	ScenarioDefinition economyScenario(std::initializer_list<std::pair<ResourceType, int>> items)
 	{
 		const ScenarioLoadResult loaded = ScenarioLoader().load("data/arkfall/dev/economy.json");
@@ -44,12 +54,11 @@ namespace
 	bool start(ColonySimulation& simulation, const ScenarioDefinition& scenario)
 	{
 		std::string error;
-		if (!simulation.initialize(scenario, shippedDefinitions(), error))
+		if (!simulation.initialize(scenario, economyDefinitions(), error))
 		{
 			test::fail(__FILE__, __LINE__, error);
 			return false;
 		}
-		CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);   // economy only
 		return true;
 	}
 
@@ -267,7 +276,7 @@ namespace
 		for (InitialColonistDefinition& colonist : scenario.initial_colonists)
 			if (colonist.id >= 11 && colonist.id <= 13)
 				colonist.job = Job::Farmer;
-		GameDefinitions definitions = shippedDefinitions();
+		GameDefinitions definitions = economyDefinitions();
 		WorkRules rules = definitions.colonists.getWorkRules();
 		rules.plan_seconds = 600.0f;
 		definitions.colonists.setWorkRules(rules);
@@ -277,7 +286,6 @@ namespace
 			test::fail(__FILE__, __LINE__, error);
 			return false;
 		}
-		CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 		CHECK(simulation.apply(GameCommand::setBuildingEnabled(first(simulation, BuildingType::AuriteProcessor)->id, false)).accepted);
 		return true;
 	}

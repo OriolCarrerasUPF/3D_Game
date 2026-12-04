@@ -479,42 +479,6 @@ TEST_CASE("construction: the shipped start bootstraps its base from cargo (accep
 	CHECK_EQ(simulation.countLiving(), 12);
 }
 
-TEST_CASE("dev tools: F1 makes building free, F2 keeps every need at 100")
-{
-	ColonySimulation simulation;
-	if (!startShipped(simulation))
-		return;
-	// F1: the 300-Aurite Haven Beacon is placed without touching the inventory.
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
-	CHECK(simulation.hasInfiniteResources());
-	const ResourceAmounts before = simulation.getInventory().getAmounts();
-	placeOk(simulation, BuildingType::HavenBeacon, Cell{ 40, 40 }, 0);
-	placeOk(simulation, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
-	CHECK(simulation.apply(GameCommand::placeCorridorStrip(Cell{ 25, 30 }, Cell{ 30, 30 }, true, 1)).accepted);
-	CHECK(simulation.getInventory().getAmounts() == before);
-	// Off again: costs apply.
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(false)).accepted);
-	CHECK_EQ(simulation.apply(GameCommand::placeBuilding(BuildingType::HavenBeacon, Cell{ 40, 52 }, 0)).code, std::string("cannot_afford"));
-
-	// F2: needs refill at once and never drain, outside included.
-	ScenarioDefinition scenario = loadScenario("data/arkfall/scenario.json");
-	scenario.initial_colonists.front().needs.thirst = 10.0f;
-	ColonySimulation needs;
-	if (!start(needs, scenario))
-		return;
-	CHECK(needs.apply(GameCommand::setInfiniteNeeds(true)).accepted);
-	run(needs, 60.0f);
-	for (const ColonistRecord& colonist : needs.getColonists())
-	{
-		CHECK_EQ(colonist.needs.hunger, 100.0f);
-		CHECK_EQ(colonist.needs.thirst, 100.0f);
-		CHECK_EQ(colonist.needs.oxygen, 100.0f);
-	}
-	CHECK(needs.apply(GameCommand::setInfiniteNeeds(false)).accepted);
-	run(needs, 10.0f);
-	CHECK(needs.getColonists().front().needs.thirst < 100.0f);
-}
-
 TEST_CASE("construction: a vertical corridor strip has its lanes left and right")
 {
 	ColonySimulation simulation;
@@ -556,7 +520,6 @@ TEST_CASE("construction: two-cell doors - a corridor covers both door cells or n
 	ColonySimulation simulation;
 	if (!start(simulation, loadScenario("data/arkfall/dev/economy.json")))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
 	CHECK(simulation.apply(GameCommand::placeCorridorStrip(Cell{ 49, 30 }, Cell{ 51, 30 }, true, 1)).accepted);
 
 	// The strip of the screenshot: it stops one row short, so only (50, 28) touches the
@@ -612,7 +575,6 @@ TEST_CASE("construction: an Exit Door chamber joins the base only at its far end
 	ColonySimulation simulation;
 	if (!startShipped(simulation))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
 	placeOk(simulation, BuildingType::ExitDoor, Cell{ 22, 30 }, 3);
 
 	// A strip along the chamber's side (z 32..33): its cells next to the chamber are refused.
@@ -658,7 +620,6 @@ TEST_CASE("construction: a single 2-cell row is a valid corridor, but never stag
 	ColonySimulation simulation;
 	if (!start(simulation, loadScenario("data/arkfall/dev/economy.json")))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
 	const CorridorStripPreview row = simulation.previewCorridorStrip(Cell{ 50, 27 }, Cell{ 50, 27 }, true, 1);
 	CHECK(row.valid);
 	CHECK_EQ(row.valid_cells.size(), static_cast<std::size_t>(2));

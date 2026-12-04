@@ -96,8 +96,7 @@ namespace
 		CHECK_EQ(a.getGrid().getRevision(), b.getGrid().getRevision());
 		CHECK_EQ(a.getGrid().getDoorCount(), b.getGrid().getDoorCount());
 		CHECK_EQ(a.getWorkRevision(), b.getWorkRevision());
-		CHECK_EQ(a.hasInfiniteResources(), b.hasInfiniteResources());
-		CHECK_EQ(a.hasInfiniteNeeds(), b.hasInfiniteNeeds());
+		CHECK_EQ(a.hasGodMode(), b.hasGodMode());
 		CHECK_EQ(a.getDebugObstacles().size(), b.getDebugObstacles().size());
 		CHECK_EQ(a.getColonists().size(), b.getColonists().size());
 		if (a.getColonists().size() != b.getColonists().size())
@@ -319,10 +318,10 @@ TEST_CASE("objectives: progress towards the Beacon, its Aurite and the populatio
 
 	// A Beacon blueprint, part built, then complete.
 	ColonySimulation simulation;
-	if (!start(simulation, scenarioFrom(loadDoc("data/arkfall/dev/arrivals.json"))))
+	Json rich = loadDoc("data/arkfall/dev/arrivals.json");
+	rich["initialInventory"]["aurite"] = 300;   // the Beacon's price, so it is a paid blueprint
+	if (!start(simulation, scenarioFrom(rich)))
 		return;
-	CHECK(simulation.apply(GameCommand::setInfiniteResources(true)).accepted);
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);
 	bool placed = false;
 	for (int z = 0; z < simulation.getGrid().getHeight() && !placed; ++z)
 		for (int x = 0; x < simulation.getGrid().getWidth() && !placed; ++x)
@@ -357,8 +356,7 @@ TEST_CASE("restart: a restarted simulation is exactly a fresh start")
 		return;
 	// A session with every kind of change: orders, dev tools, a rocket, a new building,
 	// production and walking colonists (reservations and routes in progress).
-	played.apply(GameCommand::setInfiniteResources(true));
-	played.apply(GameCommand::setInfiniteNeeds(true));
+	played.apply(GameCommand::setGodMode(true));
 	run(played, 1.0f);
 	BuildingId pad = INVALID_BUILDING;
 	for (const BuildingRecord& building : played.getBuildings())
@@ -396,13 +394,13 @@ TEST_CASE("restart: after a defeat the colony starts again")
 		return;
 	run(simulation, 10.0f);
 	CHECK(simulation.getOutcome() == Outcome::Defeat);
-	CHECK_EQ(simulation.apply(GameCommand::setInfiniteNeeds(true)).code, std::string("game_over"));
+	CHECK_EQ(simulation.apply(GameCommand::setGodMode(true)).code, std::string("game_over"));
 	if (!start(simulation, clean))
 		return;
 	CHECK(simulation.getOutcome() == Outcome::Playing);
 	CHECK_EQ(simulation.countLiving(), 12);
 	CHECK_NEAR(simulation.getSimulationTime(), 0.0, 1e-9);
-	CHECK(simulation.apply(GameCommand::setInfiniteNeeds(true)).accepted);   // orders work again
+	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);   // orders work again
 	run(simulation, 5.0f);
 	CHECK(simulation.getSimulationTime() > 4.9);
 }
