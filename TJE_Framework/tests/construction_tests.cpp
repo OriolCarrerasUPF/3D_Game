@@ -434,7 +434,7 @@ TEST_CASE("construction: the shipped start bootstraps its base from cargo (accep
 	CHECK(all_complete);
 	CHECK(elapsed < 600.0f);
 	CHECK(!simulation.usesCargoCapacity());
-	CHECK_EQ(simulation.getInventory().getCapacity(), 100);
+	CHECK_EQ(simulation.getInventory().getCapacity(), 100 + 100 * simulation.countStorages());
 
 	// The chain runs: power covers the demand, the base has air, and Steel is made again.
 	run(simulation, 120.0f);

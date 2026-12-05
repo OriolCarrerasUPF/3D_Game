@@ -100,7 +100,7 @@ struct ScenarioDefinition
 	std::vector<StaticBlockerDefinition> static_blockers;
 	std::vector<InitialColonistDefinition> initial_colonists;
 	ResourceAmounts initial_inventory;
-	int cargo_capacity = 0;    // item capacity until the first Storage completes
+	int cargo_capacity = 0;    // base item capacity; every completed Storage adds to it
 	std::vector<InitialBuildingDefinition> initial_buildings;
 	std::optional<DebugRouteDefinition> debug_route;
 	// P09 Ark and outcome (plan C8: 188 passengers, batches of 10, Engineers, 100 to win).

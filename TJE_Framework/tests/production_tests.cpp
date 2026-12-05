@@ -171,9 +171,9 @@ TEST_CASE("production: dev scenario places its buildings, blocks footprints and 
 	const BuildingRecord* mine = firstOfType(simulation, BuildingType::IronMine);
 	CHECK(mine && mine->deposit_index && *mine->deposit_index == 0u);
 	CHECK(mine && mine->slots.size() == 5u);
-	// Two complete Storages: 200 shared item units; the cargo capacity no longer applies.
+	// Two complete Storages: 100 cargo hold + 2 x 100 shared item units.
 	CHECK(!simulation.usesCargoCapacity());
-	CHECK_EQ(simulation.getInventory().getCapacity(), 200);
+	CHECK_EQ(simulation.getInventory().getCapacity(), 300);
 	CHECK_EQ(simulation.getInventory().getTotal(), 60);
 	// Names from the pool in colonist-ID order.
 	CHECK_EQ(simulation.findColonist(1)->name, std::string("Ada Vance"));
@@ -350,7 +350,7 @@ TEST_CASE("production: full Storage stops the mine and never deletes items")
 		CHECK_EQ(inventory.get(ResourceType::Steel), 40 + processor->cycles_completed);
 		CHECK_EQ(inventory.getTotal(), 60 + mine->cycles_completed);
 	}
-	CHECK_EQ(inventory.getTotal(), 200);
+	CHECK_EQ(inventory.getTotal(), 300);   // cargo hold 100 + 2 Storages
 	CHECK(mine->status == BuildingStatus::StorageFull);
 	CHECK_EQ(simulation.countReservedWorkers(*mine), 0);
 	CHECK(mine->production_progress <= 5.0f + 1e-4f); // at most one ready cycle retained

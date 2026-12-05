@@ -308,7 +308,7 @@ public:
 	const BuildingRecord* findBuilding(BuildingId id) const;
 	const BuildingDefinition* findDefinition(BuildingType type) const { return definitions.buildings.find(type); }
 	const Inventory& getInventory() const { return inventory; }
-	// True until the first Storage completes (the scenario's temporary cargo capacity).
+	// True until the first Storage completes (only the scenario's cargo hold holds items).
 	bool usesCargoCapacity() const { return uses_cargo_capacity; }
 	// Increases whenever something that can change job eligibility changes (inventory,
 	// buildings, slots, roles). Idle colonists re-evaluate on change or every 2 s.

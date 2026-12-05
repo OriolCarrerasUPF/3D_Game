@@ -3110,8 +3110,9 @@ void ColonySimulation::updateConstruction(BuildingRecord& building, float dt)
 
 void ColonySimulation::recomputeCapacity()
 {
-	// 100 item units per completed Storage (F3); the temporary cargo capacity applies only
-	// until the first one completes. A lower capacity never deletes items.
+	// The scenario's cargo hold (cargoCapacity, 100) plus 100 item units per completed and
+	// switched-on Storage (F3): 100, 200, 300... The first Storage adds to the cargo hold
+	// instead of replacing it. A lower capacity never deletes items.
 	int storage_capacity = 0;
 	for (const BuildingRecord& building : buildings)
 	{
@@ -3120,7 +3121,7 @@ void ColonySimulation::recomputeCapacity()
 			storage_capacity += def->storage_capacity;
 	}
 	uses_cargo_capacity = storage_capacity == 0;
-	inventory.setCapacity(uses_cargo_capacity ? scenario.cargo_capacity : storage_capacity);
+	inventory.setCapacity(scenario.cargo_capacity + storage_capacity);
 }
 
 void ColonySimulation::updateProduction(BuildingRecord& building, float dt)

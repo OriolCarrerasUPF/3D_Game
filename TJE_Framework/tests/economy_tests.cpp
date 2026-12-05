@@ -108,7 +108,7 @@ TEST_CASE("economy: dev scenario has the whole chain, four Storages and enough p
 	if (!start(simulation, economyScenario()))
 		return;
 	CHECK_EQ(simulation.countStorages(), 4);
-	CHECK_EQ(simulation.getInventory().getCapacity(), 400);
+	CHECK_EQ(simulation.getInventory().getCapacity(), 500);   // cargo hold 100 + 4 x 100
 	CHECK(!simulation.usesCargoCapacity());
 	for (BuildingType type : { BuildingType::IronMine, BuildingType::CopperMine, BuildingType::IronProcessor,
 			BuildingType::CopperProcessor, BuildingType::AuriteProcessor, BuildingType::Greenhouse, BuildingType::Oxygenator })
@@ -242,8 +242,8 @@ TEST_CASE("economy: two Aurite Processors competing for the same inputs never ov
 TEST_CASE("economy: capacity boundary - mines stop at full, processors keep converting")
 {
 	ScenarioDefinition scenario = economyScenario();
-	// 398 of 400: room for two more ore.
-	scenario.initial_inventory = amounts({ { ResourceType::Vegetables, 380 }, { ResourceType::Steel, 9 }, { ResourceType::Components, 9 } });
+	// 498 of 500 (cargo hold 100 + 4 Storages): room for two more ore.
+	scenario.initial_inventory = amounts({ { ResourceType::Vegetables, 480 }, { ResourceType::Steel, 9 }, { ResourceType::Components, 9 } });
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
@@ -251,13 +251,13 @@ TEST_CASE("economy: capacity boundary - mines stop at full, processors keep conv
 	CHECK(setEnabled(simulation, BuildingType::AuriteProcessor, false));
 	run(simulation, 200.0f);
 	const Inventory& inventory = simulation.getInventory();
-	CHECK_EQ(inventory.getTotal(), 400);
+	CHECK_EQ(inventory.getTotal(), 500);
 	CHECK(inventory.getTotal() <= inventory.getCapacity());
 	const BuildingRecord* iron_mine = first(simulation, BuildingType::IronMine);
 	const BuildingRecord* copper_mine = first(simulation, BuildingType::CopperMine);
 	CHECK_EQ(iron_mine->cycles_completed + copper_mine->cycles_completed, 2LL);
 	CHECK(iron_mine->status == BuildingStatus::StorageFull);
-	CHECK(iron_mine->status_text.find("400/400") != std::string::npos);
+	CHECK(iron_mine->status_text.find("500/500") != std::string::npos);
 	CHECK(iron_mine->status_text.find("switch a producer off") != std::string::npos);
 	CHECK_EQ(reservedAt(simulation, iron_mine->id), 0);
 	// The ore that got in was converted at full capacity (net-zero recipes).
@@ -284,13 +284,13 @@ TEST_CASE("economy: every completed Storage adds 100 capacity, a blueprint adds 
 	CHECK(placed.accepted);
 	if (!placed.accepted)
 		return;
-	CHECK_EQ(simulation.getInventory().getCapacity(), 400);
+	CHECK_EQ(simulation.getInventory().getCapacity(), 500);
 	CHECK_EQ(simulation.countStorages(), 4);
 	const BuildingId id = placed.buildings.front();
 	for (int i = 0; i < 30 * 120 && !simulation.findBuilding(id)->isComplete(); ++i)
 		simulation.tick(dt);
 	CHECK(simulation.findBuilding(id)->isComplete());
-	CHECK_EQ(simulation.getInventory().getCapacity(), 500);
+	CHECK_EQ(simulation.getInventory().getCapacity(), 600);
 	CHECK_EQ(simulation.countStorages(), 5);
 }
 
@@ -416,7 +416,7 @@ TEST_CASE("economy: a saturated Storage recovers with a new Storage and the on/o
 	// Full of Steel and vegetables, no ore and no Components: the copper chain cannot start
 	// and Aurite is stuck. This is the economy failure of plan P08's risk.
 	ScenarioDefinition scenario = economyScenario();
-	scenario.initial_inventory = amounts({ { ResourceType::Steel, 300 }, { ResourceType::Vegetables, 100 } });
+	scenario.initial_inventory = amounts({ { ResourceType::Steel, 300 }, { ResourceType::Vegetables, 200 } });   // 500/500
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
@@ -431,7 +431,7 @@ TEST_CASE("economy: a saturated Storage recovers with a new Storage and the on/o
 	CHECK(setEnabled(simulation, BuildingType::IronMine, false));
 	const CommandResult placed = simulation.apply(GameCommand::placeBuilding(BuildingType::Storage, Cell{ 46, 32 }, 0));
 	CHECK(placed.accepted);
-	CHECK_EQ(inventory.getTotal(), 395);
+	CHECK_EQ(inventory.getTotal(), 495);
 	run(simulation, 240.0f);
 	CHECK_EQ(simulation.countStorages(), 5);
 	CHECK(first(simulation, BuildingType::CopperMine)->cycles_completed > 0);

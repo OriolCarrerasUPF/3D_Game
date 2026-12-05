@@ -147,6 +147,11 @@ private:
 	rocket_landing::Flight rocket_flight;   // the shuttle on its way to / from a Landing Pad
 	RocketCrew rocket_crew;                 // roles of the batch the shuttle brings (sent on touchdown)
 	HCHANNEL rocket_engine_channel = 0;     // looping engine sound (0 = not playing)
+	// Background music: streamed and looped for the whole session (title, play, menus,
+	// restarts), mixed under the sound effects. 0 = no audio device or no file.
+	static constexpr const char* music_path = "data/audio/music_ambient.ogg";
+	static constexpr float music_volume = 0.25f;   // effects play at 0.6: they stay on top
+	HSTREAM music_channel = 0;
 	float rocket_engine_volume = 0.0f;      // smoothed volume of that channel
 	// P10: the scenario as loaded at startup, used again by Restart and Main menu.
 	ScenarioDefinition start_scenario;

@@ -2,8 +2,8 @@
 
 // Colony item inventory with atomic transactions (plan C7), headless.
 //
-// Six integer item types share ONE capacity (100 per completed Storage, F3; before the
-// first Storage completes, the scenario's temporary cargoCapacity). Every change goes
+// Six integer item types share ONE capacity: the scenario's cargoCapacity plus 100 per
+// completed Storage (F3), so 100, 200, 300... with the shipped data. Every change goes
 // through apply(), which commits all of a transaction's inputs and outputs together or
 // nothing at all: no item ever goes negative and an addition that would exceed the
 // capacity is refused instead of deleting something. A lower capacity never removes

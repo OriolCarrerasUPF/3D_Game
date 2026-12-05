@@ -551,8 +551,8 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				const bool full = inventory.getTotal() >= inventory.getCapacity();
 				y += 3.0f;
 				texts.push_back({ x, y, fitText("Colony storage: " + std::to_string(inventory.getTotal()) + "/" +
-					std::to_string(inventory.getCapacity()) + " items in " + std::to_string(storages) +
-					(storages == 1 ? " Storage" : " Storages"), inner, small_text_scale), full ? text_bad : text_white, small_text_scale });
+					std::to_string(inventory.getCapacity()) + " items (cargo hold + " + std::to_string(storages) +
+					(storages == 1 ? " Storage)" : " Storages)"), inner, small_text_scale), full ? text_bad : text_white, small_text_scale });
 				y += 14.0f;
 				const float bar_w = inner - 60.0f;
 				const float fraction = inventory.getCapacity() > 0
@@ -957,7 +957,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			"Goal: build the Haven Beacon (300 Aurite) and have 100 living colonists at the same time. You lose when everyone is dead.",
 			"Colonists work on their own: Engineers build blueprints, Miners mine and process ore, Farmers grow vegetables. A colonist's role is fixed: it arrives with it.",
 			"Survival: Hunger, Thirst and Oxygen drop over time; at 20 a colonist stops to refill, at 0 they die. Storage is the food and water point (water needs a Water Extractor), the Oxygenator gives air inside the base, and suits are refilled in a powered Exit Door. Solar Panels power everything.",
-			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. Each Storage adds 100 item capacity. Switch buildings off in their popup to save power or stop filling the storage.",
+			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. The landing cargo holds 100 items and each Storage adds 100 more. Switch buildings off in their popup to save power or stop filling the storage.",
 			"Build (B): pick a building in the panel, click to place, R rotates. Corridors are dragged from the base (R direction, Shift+R side). Blueprints are paid at placement and cannot be refunded.",
 			"Population: select a powered Landing Pad and press Call rocket (or L). Set how many of the 10 passengers are Engineers, Miners and Farmers (they must add up to 10), then Launch: they land next to the pad.",
 			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling.",

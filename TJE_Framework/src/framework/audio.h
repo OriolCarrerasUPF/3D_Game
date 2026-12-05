@@ -9,6 +9,9 @@
 //   after BASS has shut down; it can be called more than once.
 // * ChangeVolume() / Stop() report BASS's own TRUE/FALSE result (they used to compare it
 //   with the BASS_OK error code and always returned false).
+// Background music: PlayStream() streams a long file (WAV, MP3, OGG) from disk while it
+// plays instead of decoding it all into memory like the short samples, optionally looped
+// without a gap. Streams play mixed with every sample, so effects never interrupt music.
 
 #include "framework/extra/bass.h"
 #include "includes.h"
@@ -16,6 +19,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 class Audio {
 private:
@@ -31,6 +35,7 @@ private:
 
 	// Map to store audios loaded (nullptr = the file could not be loaded)
 	static std::map<std::string, Audio*> sAudiosLoaded;
+	static std::vector<HSTREAM> sStreams;   // streams still open (freed by StopStream / Destroy)
 	static bool s_initialized;
 
 public:
@@ -58,4 +63,9 @@ public:
 
 	// Stop sounds
 	static bool Stop(HCHANNEL channel);
+
+	// Streamed playback for music (0 when nothing is played: no device or missing file).
+	static HSTREAM PlayStream(const std::string& filename, float volume = 1.0f, bool loop = true);
+	// Stops and frees a stream returned by PlayStream (safe with 0).
+	static void StopStream(HSTREAM stream);
 };

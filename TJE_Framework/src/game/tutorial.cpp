@@ -46,7 +46,7 @@ namespace
 				"mouse wheel. Move the camera to continue.",
 				TutorialEvent::CameraMoved),
 			eventStep("Meet your colonists",
-				"Twelve colonists have just landed, breathing from their suits. Click one to see its Hunger, Thirst and "
+				"Ten colonists have just landed, breathing from their suits. Click one to see its Hunger, Thirst and "
 				"Oxygen and its role: Engineers build, Miners mine, Farmers grow food.",
 				TutorialEvent::ColonistSelected),
 			eventStep("Open the build menu",

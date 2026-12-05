@@ -1,6 +1,7 @@
 #include "audio.h"
 
 std::map<std::string, Audio*> Audio::sAudiosLoaded;
+std::vector<HSTREAM> Audio::sStreams;
 bool Audio::s_initialized = false;
 
 Audio::Audio()
@@ -58,7 +59,11 @@ bool Audio::Init()
 
 void Audio::Destroy()
 {
-	// Free the samples while BASS is still running, then close it.
+	// Free the streams and samples while BASS is still running, then close it.
+	if (s_initialized)
+		for (HSTREAM stream : sStreams)
+			BASS_StreamFree(stream);
+	sStreams.clear();
 	for (auto& entry : sAudiosLoaded)
 		delete entry.second;   // nullptr entries (missing files) are fine to delete
 	sAudiosLoaded.clear();
@@ -144,4 +149,39 @@ void Audio::UpdateListener3D(Vector3 position, Vector3 front, Vector3 up)
 bool Audio::Stop(HCHANNEL channel)
 {
 	return s_initialized && channel && BASS_ChannelStop(channel) != FALSE;
+}
+
+HSTREAM Audio::PlayStream(const std::string& filename, float volume, bool loop)
+{
+	if (!s_initialized)
+		return 0;
+	// Read from the file while playing; BASS_SAMPLE_LOOP restarts it seamlessly at the end.
+	const HSTREAM stream = BASS_StreamCreateFile(FALSE, filename.c_str(), 0, 0, loop ? BASS_SAMPLE_LOOP : 0);
+	if (!stream)
+	{
+		std::cerr << "Audio: could not stream '" << filename << "' (BASS error " << BASS_ErrorGetCode() << ")" << std::endl;
+		return 0;
+	}
+	BASS_ChannelSetAttribute(stream, BASS_ATTRIB_VOL, volume);
+	if (!BASS_ChannelPlay(stream, FALSE))
+	{
+		BASS_StreamFree(stream);
+		return 0;
+	}
+	sStreams.push_back(stream);
+	return stream;
+}
+
+void Audio::StopStream(HSTREAM stream)
+{
+	if (!stream)
+		return;
+	for (std::size_t i = 0; i < sStreams.size(); ++i)
+		if (sStreams[i] == stream)
+		{
+			if (s_initialized)
+				BASS_StreamFree(stream);   // stops it too
+			sStreams.erase(sStreams.begin() + static_cast<std::ptrdiff_t>(i));
+			return;
+		}
 }

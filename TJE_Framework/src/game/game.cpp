@@ -174,6 +174,9 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	instance = this;
 	// P10: the game opens on the title screen (Start, Help, Quit); the world is drawn behind it.
 	ui.showTitle();
+	// Background music from the title screen on, looped for the whole session. It is never
+	// paused or restarted: effects (and the rocket engine) play on top of it.
+	music_channel = Audio::PlayStream(music_path, music_volume, true);
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
@@ -185,6 +188,8 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 
 Game::~Game()
 {
+	Audio::StopStream(music_channel);
+	music_channel = 0;
 	if (Camera::current == camera)
 		Camera::current = nullptr;
 	delete camera;
