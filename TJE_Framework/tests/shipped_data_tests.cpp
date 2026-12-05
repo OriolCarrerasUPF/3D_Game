@@ -1,6 +1,6 @@
 // Validates the JSON files actually shipped in data/arkfall (run from TJE_Framework/).
-// Since P05B the scene holds only terrain and deposits (doors, corridors and domes are
-// runtime building views); every navigation blocker in scene.json matches a blocker
+// The scene holds only the deposits (the ground is the height-map terrain of
+// terrain.json; doors, corridors and domes are runtime building views); every navigation blocker in scene.json matches a blocker
 // cell in scenario.json (and vice versa), and every dev scenario starts.
 
 #include "test_harness.h"
@@ -74,11 +74,11 @@ TEST_CASE("shipped data: catalog, materials and scene load")
 	CHECK(data.ok);
 	if (!data.ok)
 		return;
-	CHECK(data.scene.instances.size() > 4096u);
-	const AssetDefinition* terrain = data.catalog.findAsset("terrain_tile");
+	CHECK(!data.scene.instances.empty());
+	// The 1 m terrain tiles were replaced by the height-map terrain (terrain.json).
+	CHECK(data.catalog.findAsset("terrain_tile") == nullptr);
 	// The corridor floor is the walkable 0.1 m surface of the base (plan C5.2).
 	const AssetDefinition* floor = data.catalog.findAsset("corridor_floor");
-	CHECK(terrain && terrain->walkable_surface);
 	CHECK(floor && floor->walkable_surface);
 	CHECK(floor && std::fabs(floor->picking_bounds_max.y - 0.1f) < 1e-4f);
 }

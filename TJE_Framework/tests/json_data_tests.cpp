@@ -127,8 +127,8 @@ TEST_CASE("json_data: data paths cannot escape the data directory")
 	std::filesystem::path resolved;
 	const std::filesystem::path data_root = std::filesystem::absolute("data");
 	const std::filesystem::path base = data_root / "arkfall";
-	CHECK(json_data::resolveDataPath(base, data_root, Json("models/terrain.obj"), resolved, "assets.json", "/p", error));
-	CHECK(resolved.filename() == "terrain.obj");
+	CHECK(json_data::resolveDataPath(base, data_root, Json("models/airlock.obj"), resolved, "assets.json", "/p", error));
+	CHECK(resolved.filename() == "airlock.obj");
 	CHECK(json_data::resolveDataPath(base, data_root, Json("../shaders/basic.vs"), resolved, "assets.json", "/p", error));
 	CHECK(!json_data::resolveDataPath(base, data_root, Json("../../CMakeLists.txt"), resolved, "assets.json", "/p", error));
 	CHECK(!json_data::resolveDataPath(base, data_root, Json("models/missing.obj"), resolved, "assets.json", "/p", error));

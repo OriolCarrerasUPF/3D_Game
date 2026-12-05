@@ -8,21 +8,6 @@
   },
   "assets": [
     {
-      "id": "terrain_tile",
-      "modelPath": "models/terrain.obj",
-      "materialPath": "models/terrain.mtl",
-      "materialId": "surface",
-      "scale": [ 1.0, 1.0, 1.0 ],
-      "pivotOffset": [ 0.0, 0.0, 0.0 ],
-      "forwardAxis": "+Z",
-      "pickingBounds": {
-        "min": [ -0.5, 0.0, -0.5 ],
-        "max": [ 0.5, 0.0, 0.5 ]
-      },
-      "walkableSurface": true,
-      "loadFailureIsFatal": true
-    },
-    {
       "id": "astronaut",
       "modelPath": "models/colonist.obj",
       "materialPath": "models/colonist.mtl",
@@ -78,6 +63,231 @@
       "pickingBounds": {
         "min": [ -0.548, 0.0, -0.45 ],
         "max": [ 0.548, 1.8, 0.295 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_engineer_body",
+      "modelPath": "models/colonist_engineer_body.obj",
+      "materialPath": "models/colonist_engineer_body.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.52, 0.5, -0.45 ],
+        "max": [ 0.52, 1.8, 0.295 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_engineer_leg_l",
+      "modelPath": "models/colonist_engineer_leg_l.obj",
+      "materialPath": "models/colonist_engineer_leg_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.28, 0, -0.15 ],
+        "max": [ -0.04, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_engineer_leg_r",
+      "modelPath": "models/colonist_engineer_leg_r.obj",
+      "materialPath": "models/colonist_engineer_leg_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.04, 0, -0.15 ],
+        "max": [ 0.28, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_engineer_arm_l",
+      "modelPath": "models/colonist_engineer_arm_l.obj",
+      "materialPath": "models/colonist_engineer_arm_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.548, 0.56, -0.105 ],
+        "max": [ -0.36, 1.06, 0.105 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_engineer_arm_r",
+      "modelPath": "models/colonist_engineer_arm_r.obj",
+      "materialPath": "models/colonist_engineer_arm_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.36, 0.56, -0.105 ],
+        "max": [ 0.548, 1.06, 0.29 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_miner_body",
+      "modelPath": "models/colonist_miner_body.obj",
+      "materialPath": "models/colonist_miner_body.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.52, 0.48, -0.45 ],
+        "max": [ 0.52, 1.8, 0.295 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_miner_leg_l",
+      "modelPath": "models/colonist_miner_leg_l.obj",
+      "materialPath": "models/colonist_miner_leg_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.28, 0, -0.15 ],
+        "max": [ -0.04, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_miner_leg_r",
+      "modelPath": "models/colonist_miner_leg_r.obj",
+      "materialPath": "models/colonist_miner_leg_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.04, 0, -0.15 ],
+        "max": [ 0.28, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_miner_arm_l",
+      "modelPath": "models/colonist_miner_arm_l.obj",
+      "materialPath": "models/colonist_miner_arm_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.548, 0.56, -0.105 ],
+        "max": [ -0.36, 1.06, 0.105 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_miner_arm_r",
+      "modelPath": "models/colonist_miner_arm_r.obj",
+      "materialPath": "models/colonist_miner_arm_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.36, 0.26, -0.105 ],
+        "max": [ 0.548, 1.06, 0.225 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer_body",
+      "modelPath": "models/colonist_farmer_body.obj",
+      "materialPath": "models/colonist_farmer_body.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.52, 0.42, -0.45 ],
+        "max": [ 0.52, 1.8, 0.295 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer_leg_l",
+      "modelPath": "models/colonist_farmer_leg_l.obj",
+      "materialPath": "models/colonist_farmer_leg_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.28, 0, -0.15 ],
+        "max": [ -0.04, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer_leg_r",
+      "modelPath": "models/colonist_farmer_leg_r.obj",
+      "materialPath": "models/colonist_farmer_leg_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.04, 0, -0.15 ],
+        "max": [ 0.28, 0.62, 0.22 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer_arm_l",
+      "modelPath": "models/colonist_farmer_arm_l.obj",
+      "materialPath": "models/colonist_farmer_arm_l.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.548, 0.56, -0.105 ],
+        "max": [ -0.36, 1.06, 0.105 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "astronaut_farmer_arm_r",
+      "modelPath": "models/colonist_farmer_arm_r.obj",
+      "materialPath": "models/colonist_farmer_arm_r.mtl",
+      "materialId": "crew",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ 0.36, 0.56, -0.105 ],
+        "max": [ 0.548, 1.06, 0.105 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true
@@ -168,6 +378,51 @@
       "pickingBounds": {
         "min": [ -3.0, 0.0, -3.0 ],
         "max": [ 3.0, 1.78, 3.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "rocket",
+      "modelPath": "models/rocket.obj",
+      "materialPath": "models/rocket.mtl",
+      "materialId": "architecture",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -1.56, 0.0, -1.56 ],
+        "max": [ 1.56, 6.9, 1.56 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "rocket_flame_outer",
+      "modelPath": "models/rocket_flame_outer.obj",
+      "materialPath": "models/rocket_flame_outer.mtl",
+      "materialId": "rocket_flame",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -1.0, -1.0, -1.0 ],
+        "max": [ 1.0, 0.0, 1.0 ]
+      },
+      "walkableSurface": false,
+      "loadFailureIsFatal": true
+    },
+    {
+      "id": "rocket_flame_inner",
+      "modelPath": "models/rocket_flame_inner.obj",
+      "materialPath": "models/rocket_flame_inner.mtl",
+      "materialId": "rocket_flame",
+      "scale": [ 1.0, 1.0, 1.0 ],
+      "pivotOffset": [ 0.0, 0.0, 0.0 ],
+      "forwardAxis": "+Z",
+      "pickingBounds": {
+        "min": [ -0.68, -1.0, -0.68 ],
+        "max": [ 0.68, 0.0, 0.68 ]
       },
       "walkableSurface": false,
       "loadFailureIsFatal": true

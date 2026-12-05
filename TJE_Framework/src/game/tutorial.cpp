@@ -84,7 +84,7 @@ namespace
 				TutorialStep step;
 				step.title = "Let the Engineers work";
 				step.text = "Engineers build one blueprint at a time. Wait until the six buildings are complete (+ speeds the "
-					"game up). More Engineers build faster: change roles with the buttons in a colonist's popup.";
+					"game up). More Engineers build faster: rockets bring new ones.";
 				step.goal = Goal::BaseReady;
 				return step;
 			}(),
@@ -111,7 +111,7 @@ namespace
 			[] {
 				TutorialStep step = buildStep("More colonists: Landing Pad",
 					"You need 100 living colonists. Build a Landing Pad outside; once it is complete and powered, select it "
-					"and press L (or Call rocket) to land 10 passengers of the Ark.",
+					"and press L (or Call rocket), choose the roles of the 10 passengers of the Ark and press Launch.",
 					BuildingType::LandingPad);
 				step.goal = Goal::Event;
 				step.event = TutorialEvent::RocketCalled;

@@ -10,8 +10,8 @@
 // P05: building records from the scenario's initialBuildings and buildings.json
 // (footprints block their cells; an Exit Door building opens its socket), the shared
 // item inventory, operating work slots with reservation/release, nearest-job
-// selection, production from physically present workers with atomic recipes, and the
-// AssignJob role order. Needs and utilities arrive in P06, construction in P07.
+// selection and production from physically present workers with atomic recipes (a
+// colonist's role is fixed for life). Needs and utilities arrive in P06, construction in P07.
 // P05B (base layout change, plan C5): there is no fixed base. A completed Corridor or
 // Exit Door turns its inside cells inside and the Exit Door registers its crossings as
 // a door; domes (interior buildings) are worked from their entrances (access cells
@@ -45,7 +45,8 @@
 // passengers (min(rocketBatchSize, passengers aboard)) on the free outside cells around the
 // pad (its access cells first, then the nearest by BFS), each with a route to the outer
 // cell of a completed Exit Door; the passenger decrement and the spawn are one atomic step.
-// Arrivals get full needs, the scenario's arrivalDefaultJob and the next names of the pool.
+// Arrivals get full needs, the roles of the command's RocketCrew (chosen in the crew panel;
+// empty = the scenario's arrivalDefaultJob) and the next names of the pool.
 // The outcome is evaluated after every tick and every call: defeat when nobody is alive,
 // victory with a completed Haven Beacon and victoryPopulation living colonists (in either
 // order; nobody is consumed). After an outcome tick() does nothing and apply() refuses.
@@ -424,9 +425,6 @@ public:
 	// True when construction costs nothing (God Mode).
 	bool isBuildingFree() const { return god_mode; }
 
-	// Changes a colonist's role, releasing its work slot first (plan C6.1).
-	bool assignJob(ColonistId id, Job job, std::string& reason);
-
 	// Applies one player/debug command against the current state (plan C4/C6.1).
 	// Game calls it once per frame for every queued command, FIFO, before the ticks.
 	CommandResult apply(const GameCommand& command);
@@ -519,7 +517,7 @@ private:
 	CommandResult placeBuilding(BuildingType type, Cell origin, int quarter_turns);
 	CommandResult placeCorridorStrip(Cell start, Cell cursor, bool along_x, int side);
 	// P09: lands one batch at the pad (atomic: passengers and spawn together).
-	CommandResult callRocket(BuildingId pad_id);
+	CommandResult callRocket(BuildingId pad_id, const RocketCrew& requested_crew);
 	// P09: defeat (nobody alive) or victory (Beacon complete and enough colonists); once set it stays.
 	void evaluateOutcome();
 	// God Mode helpers: free cells near the pads, doors and colonists (BFS, deterministic),

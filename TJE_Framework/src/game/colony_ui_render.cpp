@@ -123,6 +123,9 @@ namespace
 		case UiButton::PauseResume: case UiButton::PauseHelp: case UiButton::PauseRestart:
 		case UiButton::PauseMainMenu: case UiButton::PauseQuit: case UiButton::HelpBack:
 		case UiButton::OutcomeRestart: case UiButton::OutcomeMenu:
+		case UiButton::CrewEngineerLess: case UiButton::CrewEngineerMore: case UiButton::CrewMinerLess:
+		case UiButton::CrewMinerMore: case UiButton::CrewFarmerLess: case UiButton::CrewFarmerMore:
+		case UiButton::CrewLaunch: case UiButton::CrewCancel:
 			return true;
 		default:
 			return false;
@@ -291,9 +294,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 			outline(ui.getButtonRect(UiButton::Build));
 	}
 
-	// The selected colonist's role button is drawn as active.
 	const ColonistRecord* selected_colonist = simulation.findColonist(ui.getSelectedColonist());
-	const UiButton current_job_button = selected_colonist ? ColonyUI::jobButton(selected_colonist->job) : UiButton::None;
 	const BuildingRecord* selected_building_record = simulation.findBuilding(ui.getSelectedBuilding());
 
 	// Buttons.
@@ -305,8 +306,7 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		const bool active = (button == UiButton::Pause && hud.paused) ||
 			(button == UiButton::ToggleBuilding && selected_building_record && !selected_building_record->enabled) ||
 			(button == UiButton::Build && ui.isBuildMode()) ||
-			(button == UiButton::Overlay && hud.debug_overlay) ||
-			(button != UiButton::None && button == current_job_button);
+			(button == UiButton::Overlay && hud.debug_overlay);
 		const bool hot = ui.getHoveredButton() == button || ui.getPressedButton() == button;
 		const UiRect& rect = ui.getButtonRect(button);
 		if (button != UiButton::ClosePopup)
@@ -394,8 +394,6 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 				texts.push_back({ bar_x + bar_w + 8.0f, y + 1.0f, value, need.value <= 20.0f ? text_bad : text_white, text_scale });
 				y += 22.0f;
 			}
-			const float roles_y = ui.getButtonRect(UiButton::JobEngineer).y - 16.0f;
-			texts.push_back({ x, roles_y, "Role (frees the current work slot):", text_dim, small_text_scale });
 		}
 		else if (building)
 		{
@@ -848,6 +846,52 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		screen_texts.push_back({ panel.x + (panel.w - measureTextWidth(shown, scale)) * 0.5f, y, shown, color, scale });
 	};
 
+	// Crew panel: the roles of the next rocket batch. Each role changes on its own; the
+	// total line turns green when the roles add up to the batch (Launch needs that).
+	// A [-] at 0 or a [+] at the batch size is drawn dimmed.
+	if (ui.isCrewPanelOpen())
+	{
+		const UiRect& panel = ui.getCrewPanelRect();
+		const RocketCrew& crew = ui.getRocketCrew();
+		screen_quads.add("ui_panel", panel);
+		centered(panel, "ROCKET CREW", panel.y + 12.0f, 2.0f, text_accent);
+		const int batch = ui.getCrewBatch();
+		centered(panel, std::to_string(batch) + " colonists aboard: choose their roles (fixed for life)",
+			panel.y + 40.0f, small_text_scale, text_dim);
+		const char* hints[] = { "builds, runs the Aurite Processor", "mines and processes ore", "grows vegetables" };
+		for (int row = 0; row < 3; ++row)
+		{
+			const Job job = RocketCrew::jobs[row];
+			const UiRect& less = ui.getButtonRect(ColonyUI::crewButton(job, false));
+			const UiRect& more = ui.getButtonRect(ColonyUI::crewButton(job, true));
+			screen_texts.push_back({ panel.x + 16.0f, less.y + 1.0f, ColonyUI::jobName(job), text_white, text_scale });
+			screen_texts.push_back({ panel.x + 16.0f, less.y + 15.0f, fitText(hints[row], less.x - panel.x - 24.0f, small_text_scale),
+				text_dim, small_text_scale });
+			const std::string count = std::to_string(crew.count(job));
+			const float count_scale = 2.0f;
+			screen_texts.push_back({ less.x + less.w + (more.x - less.x - less.w - measureTextWidth(count, count_scale)) * 0.5f,
+				centeredTextY(less, count_scale), count, text_accent, count_scale });
+			const bool can_less = crew.count(job) > 0;
+			const bool can_more = crew.count(job) < batch;
+			for (const auto& [button, enabled] : { std::pair{ ColonyUI::crewButton(job, false), can_less },
+					std::pair{ ColonyUI::crewButton(job, true), can_more } })
+			{
+				const UiRect& rect = ui.getButtonRect(button);
+				const bool hot = enabled && (ui.getHoveredButton() == button || ui.getPressedButton() == button);
+				screen_quads.add(hot ? "ui_button_hover" : "ui_button", rect);
+				const std::string label = ColonyUI::buttonLabel(button);
+				screen_texts.push_back({ rect.x + (rect.w - measureTextWidth(label, count_scale)) * 0.5f, centeredTextY(rect, count_scale),
+					label, !enabled ? text_dim : hot ? text_accent : text_white, count_scale });
+			}
+		}
+		const bool complete = ui.isCrewComplete();
+		const UiRect& launch = ui.getButtonRect(UiButton::CrewLaunch);
+		centered(panel, "Total: " + std::to_string(crew.total()) + " / " + std::to_string(batch) +
+			(complete ? "" : "  (must be " + std::to_string(batch) + ")"), launch.y - 24.0f, text_scale, complete ? text_good : text_bad);
+		addButton(UiButton::CrewLaunch);
+		addButton(UiButton::CrewCancel);
+	}
+
 	// Outcome panel (P09) with Restart and Main menu (P10). Hidden while the pause menu is open.
 	if (ui.isOutcomeVisible() && !ui.isPauseMenuOpen())
 	{
@@ -911,11 +955,11 @@ void ColonyUIRenderer::render(const ColonyUI& ui, const ColonySimulation& simula
 		centered(panel, "HOW TO PLAY", panel.y + 16.0f, 3.0f, text_accent);
 		const char* paragraphs[] = {
 			"Goal: build the Haven Beacon (300 Aurite) and have 100 living colonists at the same time. You lose when everyone is dead.",
-			"Colonists work on their own: Engineers build blueprints, Miners mine and process ore, Farmers grow vegetables. Change a role with the buttons in the colonist popup.",
+			"Colonists work on their own: Engineers build blueprints, Miners mine and process ore, Farmers grow vegetables. A colonist's role is fixed: it arrives with it.",
 			"Survival: Hunger, Thirst and Oxygen drop over time; at 20 a colonist stops to refill, at 0 they die. Storage is the food and water point (water needs a Water Extractor), the Oxygenator gives air inside the base, and suits are refilled in a powered Exit Door. Solar Panels power everything.",
 			"Economy: mines on the iron and copper deposits feed the Iron and Copper Processors (Steel, Components); the Aurite Processor makes Aurite from both. Each Storage adds 100 item capacity. Switch buildings off in their popup to save power or stop filling the storage.",
 			"Build (B): pick a building in the panel, click to place, R rotates. Corridors are dragged from the base (R direction, Shift+R side). Blueprints are paid at placement and cannot be refunded.",
-			"Population: select a powered Landing Pad and press Call rocket (or L) to land the next 10 passengers of the Ark next to it.",
+			"Population: select a powered Landing Pad and press Call rocket (or L). Set how many of the 10 passengers are Engineers, Miners and Farmers (they must add up to 10), then Launch: they land next to the pad.",
 			"Camera: WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom. Click colonists, buildings and deposits for details. Space pause, -/+ speed, Esc cancel or pause menu, F3 debug overlay, F8 edge scrolling.",
 			"New player? Choose Tutorial on the title screen: it guides you step by step while you play. Presenting? G toggles God Mode (free, instant building; H adds colonists, V wins at once)." };
 		float y = panel.y + 52.0f;

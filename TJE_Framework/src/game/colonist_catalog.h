@@ -26,6 +26,15 @@ struct ColonistRoleDefinition
 	std::string asset_id;
 	std::string material_id;
 	float move_speed = 0.0f; // metres per second
+	// Optional animated pieces (theory 18, submesh animation): the same suit split into
+	// body, legs and arms, all in the coordinates of asset_id (pivot between the feet).
+	// When present the view draws them posed by colonist_animation; asset_id still gives
+	// the picking box. Empty = the whole asset_id is drawn without animation.
+	struct Parts
+	{
+		std::string body, leg_left, leg_right, arm_left, arm_right;
+	};
+	std::optional<Parts> parts;
 };
 
 // Need tuning (plan C6/C8), read from colonists.json "needs". Rates are need points

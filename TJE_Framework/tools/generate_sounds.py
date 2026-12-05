@@ -59,6 +59,35 @@ def concat(*tracks):
     return out
 
 
+def engine_loop(seconds, seed=11):
+    """Rocket engine roar that loops without a seam (the game plays it in a loop and sets
+    its volume and pitch every frame from the shuttle's height and thrust): a deep rumble,
+    a mid roar and sparse crackles, all shaped noise, plus a low throbbing hum. The tail is
+    crossfaded into the head so the loop point cannot be heard."""
+    rng = random.Random(seed)
+    fade = int(0.5 * RATE)
+    n = int(seconds * RATE) + fade
+    out = []
+    deep = deep2 = roar = crackle = 0.0
+    for i in range(n):
+        t = i / RATE
+        deep = 0.985 * deep + 0.015 * rng.uniform(-1.0, 1.0)
+        deep2 = 0.9 * deep2 + 0.1 * deep          # second pole: a darker rumble
+        roar = 0.80 * roar + 0.20 * rng.uniform(-1.0, 1.0)
+        if rng.random() < 0.0025:                 # ~55 pops per second
+            crackle += rng.uniform(-1.0, 1.0)
+        crackle *= 0.93
+        surge = 1.0 + 0.18 * math.sin(2 * math.pi * 1.5 * t) + 0.10 * math.sin(2 * math.pi * 3.7 * t + 1.0)
+        hum = math.sin(2 * math.pi * 46.0 * t) * (0.6 + 0.4 * math.sin(2 * math.pi * 7.0 * t))
+        out.append(surge * (9.0 * deep2 + 0.55 * roar + 0.35 * crackle) + 0.22 * hum)
+    body = out[:n - fade]
+    for i in range(fade):                         # loop crossfade
+        a = i / fade
+        body[i] = body[i] * a + out[n - fade + i] * (1.0 - a)
+    peak = max(abs(v) for v in body)
+    return [v * 0.9 / peak for v in body]
+
+
 def write(name, samples):
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / name), "wb") as w:
@@ -74,6 +103,7 @@ def main():
     write("build.wav", concat(tone(330, 0.07, 0.4), tone(495, 0.11, 0.4)))
     write("refused.wav", concat(tone(190, 0.09, 0.35, "square"), tone(150, 0.12, 0.35, "square")))
     write("rocket.wav", mix(noise(1.4, 0.45, 0.92), tone(70, 1.4, 0.35, freq_end=45, release=0.5)))
+    write("rocket_engine.wav", engine_loop(4.0))
     write("death.wav", tone(260, 0.5, 0.35, freq_end=170, release=0.6))
     notes = [523.25, 659.25, 783.99, 1046.5]
     write("victory.wav", concat(*[tone(f, 0.16 if i < 3 else 0.5, 0.4, release=0.4) for i, f in enumerate(notes)]))

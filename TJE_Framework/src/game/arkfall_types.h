@@ -204,8 +204,8 @@ struct Route
 // Player commands (plan C2/C4/C6.1)
 // The UI and input never change the simulation directly: they queue a GameCommand
 // and ColonySimulation::apply() returns a CommandResult. Commands are applied once
-// per frame, FIFO, before that frame's ticks (also while paused). AssignJob is the
-// P05 role order from the colonist popup; PlaceBuilding and PlaceCorridorStrip are the
+// per frame, FIFO, before that frame's ticks (also while paused). A colonist's role is
+// fixed for life (no role changes). PlaceBuilding and PlaceCorridorStrip are the
 // P07 build orders (paid at placement); SetBuildingEnabled is the P08 on/off switch;
 // CallRocket is the P09 Landing Pad call; P10 adds Restart.
 // ---------------------------------------------------------------------------
@@ -216,7 +216,6 @@ enum class CommandKind : std::uint8_t
 	ToggleDebugObstacle,       // P03 debug: block/unblock one cell
 	ClearDebugObstacles,       // P03 debug: remove every debug obstacle
 	SetDoorOpen,               // debug: open/close a completed Exit Door (door index)
-	AssignJob,                 // P05: change a colonist's role (releases its work slot)
 	PlaceBuilding,             // P07: pay and place one blueprint (type, origin, quarter turns)
 	PlaceCorridorStrip,        // P07: pay and place a dragged 2-cell corridor strip (start, cursor, orientation, side)
 	SetBuildingEnabled,        // P08: switch a completed building with an operating cost on/off (building, flag)
@@ -226,6 +225,83 @@ enum class CommandKind : std::uint8_t
 	GodWin                     // presentation tool (V, God Mode only): complete a Haven Beacon and fill the population
 };
 
+// Roles of one rocket batch, chosen in the crew panel before a Landing Pad call. A
+// colonist keeps its role for life, so this is where the player picks it. Each role is
+// changed on its own; the player makes them add up to the batch size before launching.
+struct RocketCrew
+{
+	static constexpr Job jobs[3] = { Job::Engineer, Job::Miner, Job::Farmer };
+	std::array<int, 3> counts{ 0, 0, 0 };   // indexed like `jobs`
+
+	int total() const { return counts[0] + counts[1] + counts[2]; }
+	int count(Job job) const { return counts[static_cast<std::size_t>(job)]; }
+	bool operator==(const RocketCrew& other) const { return counts == other.counts; }
+
+	// +1 of `job` (no other role changes). False when `job` is already at `max`.
+	bool add(Job job, int max)
+	{
+		int& value = counts[static_cast<std::size_t>(job)];
+		if (value >= max)
+			return false;
+		++value;
+		return true;
+	}
+	// -1 of `job` (no other role changes). False when `job` is already 0.
+	bool remove(Job job)
+	{
+		int& value = counts[static_cast<std::size_t>(job)];
+		if (value <= 0)
+			return false;
+		--value;
+		return true;
+	}
+	// Resizes to `size` colonists keeping the proportions (largest remainders first; first
+	// in `jobs` order on a tie). An empty crew grows evenly, the smallest role first.
+	void fitTo(int size)
+	{
+		size = size < 0 ? 0 : size;
+		const int old_total = total();
+		if (old_total == 0)
+		{
+			while (total() < size)
+				++counts[smallest()];
+			return;
+		}
+		std::array<int, 3> remainders{};
+		for (std::size_t i = 0; i < 3; ++i)
+		{
+			remainders[i] = counts[i] * size % old_total;
+			counts[i] = counts[i] * size / old_total;
+		}
+		while (total() < size)
+		{
+			std::size_t best = 0;
+			for (std::size_t i = 1; i < 3; ++i)
+				if (remainders[i] > remainders[best])
+					best = i;
+			++counts[best];
+			remainders[best] = -1;
+		}
+	}
+	// An even split: 10 = 4 Engineers, 3 Miners, 3 Farmers.
+	static RocketCrew balanced(int size)
+	{
+		RocketCrew crew;
+		crew.fitTo(size);
+		return crew;
+	}
+
+private:
+	std::size_t smallest() const
+	{
+		std::size_t best = 0;
+		for (std::size_t i = 1; i < 3; ++i)
+			if (counts[i] < counts[best])
+				best = i;
+		return best;
+	}
+};
+
 struct GameCommand
 {
 	CommandKind kind = CommandKind::ClearDebugObstacles;
@@ -233,13 +309,13 @@ struct GameCommand
 	Cell cell;
 	std::uint32_t index = 0;   // door index for SetDoorOpen
 	bool flag = false;         // open/close for SetDoorOpen
-	Job job = Job::Engineer;   // new role for AssignJob
 	BuildingType building_type = BuildingType::Storage; // PlaceBuilding
 	int quarter_turns = 0;     // PlaceBuilding
 	Cell cell_to;              // PlaceCorridorStrip: cell under the cursor (cell = drag start)
 	int side = 1;              // PlaceCorridorStrip: +1 / -1, side of the second lane
 	bool along_x = true;       // PlaceCorridorStrip: runs along X (lanes stacked in Z) or along Z (lanes side by side in X)
 	BuildingId building = INVALID_BUILDING; // SetBuildingEnabled, CallRocket
+	RocketCrew crew;           // CallRocket: roles of the batch (empty = arrivalDefaultJob)
 
 	static GameCommand placeDebugObstacleAhead(ColonistId id)
 	{
@@ -296,11 +372,13 @@ struct GameCommand
 		command.flag = enabled;
 		return command;
 	}
-	static GameCommand callRocket(BuildingId landing_pad)
+	// `crew` empty (total 0): every arrival gets the scenario's arrivalDefaultJob.
+	static GameCommand callRocket(BuildingId landing_pad, const RocketCrew& crew = RocketCrew())
 	{
 		GameCommand command;
 		command.kind = CommandKind::CallRocket;
 		command.building = landing_pad;
+		command.crew = crew;
 		return command;
 	}
 	static GameCommand setGodMode(bool enabled)
@@ -320,14 +398,6 @@ struct GameCommand
 	{
 		GameCommand command;
 		command.kind = CommandKind::GodWin;
-		return command;
-	}
-	static GameCommand assignJob(ColonistId id, Job new_job)
-	{
-		GameCommand command;
-		command.kind = CommandKind::AssignJob;
-		command.colonist = id;
-		command.job = new_job;
 		return command;
 	}
 };

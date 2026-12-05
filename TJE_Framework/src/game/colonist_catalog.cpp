@@ -36,7 +36,7 @@ ColonistCatalogLoadResult ColonistCatalog::load(const std::filesystem::path& pat
 		const Json& item = document["roles"][i];
 		const std::string pointer = childPointer("/roles", i);
 		ColonistRoleDefinition role;
-		if (!json_data::validateKeys(item, {"job", "assetId", "materialId", "moveSpeed"}, {}, path, pointer, error) ||
+		if (!json_data::validateKeys(item, {"job", "assetId", "materialId", "moveSpeed"}, {"parts"}, path, pointer, error) ||
 			!json_data::readEnum(item["job"], job_names, role.job, path, childPointer(pointer, "job"), error) ||
 			!json_data::readString(item["assetId"], role.asset_id, path, childPointer(pointer, "assetId"), error) ||
 			!json_data::readString(item["materialId"], role.material_id, path, childPointer(pointer, "materialId"), error) ||
@@ -44,6 +44,23 @@ ColonistCatalogLoadResult ColonistCatalog::load(const std::filesystem::path& pat
 		{
 			result.error = error;
 			return result;
+		}
+		if (item.contains("parts"))
+		{
+			const Json& parts = item["parts"];
+			const std::string parts_pointer = childPointer(pointer, "parts");
+			ColonistRoleDefinition::Parts out;
+			if (!json_data::validateKeys(parts, {"body", "legLeft", "legRight", "armLeft", "armRight"}, {}, path, parts_pointer, error) ||
+				!json_data::readString(parts["body"], out.body, path, childPointer(parts_pointer, "body"), error) ||
+				!json_data::readString(parts["legLeft"], out.leg_left, path, childPointer(parts_pointer, "legLeft"), error) ||
+				!json_data::readString(parts["legRight"], out.leg_right, path, childPointer(parts_pointer, "legRight"), error) ||
+				!json_data::readString(parts["armLeft"], out.arm_left, path, childPointer(parts_pointer, "armLeft"), error) ||
+				!json_data::readString(parts["armRight"], out.arm_right, path, childPointer(parts_pointer, "armRight"), error))
+			{
+				result.error = error;
+				return result;
+			}
+			role.parts = out;
 		}
 		if (!parsed.emplace(role.job, role).second)
 		{
@@ -165,6 +182,14 @@ ColonistCatalogLoadResult ColonistCatalog::validateVisuals(const AssetCatalog& a
 			result.error = json_data::makeError(source_path, "/roles", "unknown material id '" + role.material_id + "'");
 			return result;
 		}
+		if (role.parts)
+			for (const std::string* part : { &role.parts->body, &role.parts->leg_left, &role.parts->leg_right,
+					&role.parts->arm_left, &role.parts->arm_right })
+				if (!assets.findAsset(*part))
+				{
+					result.error = json_data::makeError(source_path, "/roles", "unknown part asset id '" + *part + "'");
+					return result;
+				}
 	}
 	return result;
 }

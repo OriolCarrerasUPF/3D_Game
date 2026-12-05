@@ -453,7 +453,7 @@ void ColonySimulation::tick(float dt)
 	//    this tick become operational on the next one.
 	computeUtilities();
 	// 1b. Demand-based work plan (29 Nov 2026): every planSeconds, or at once after a
-	//     structural change (building completed or switched, role changed, death, power).
+	//     structural change (building completed or switched, death, power).
 	//     Between them, an event plan as soon as a workplace becomes able to run (or can use
 	//     a different number of workers), so a processor is staffed when its input arrives.
 	if (getWorkRules().enabled)
@@ -923,31 +923,6 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 			return finish(false, "unknown_door", "unknown Exit Door " + std::to_string(command.index));
 		return finish(true, "ok", command.flag ? "Exit Door opened" : "Exit Door closed: the base is sealed");
 	}
-	case CommandKind::AssignJob:
-	{
-		ColonistRecord* colonist = findColonistMutable(command.colonist);
-		if (!colonist)
-			return finish(false, "unknown_colonist", "unknown colonist " + std::to_string(command.colonist));
-		if (colonist->state == ColonistState::Dead)
-			return finish(false, "colonist_dead", colonist->name + " is dead");
-		if (colonist->job == command.job)
-			return finish(false, "same_job", colonist->name + " is already a " + roleName(command.job));
-		const ColonistRoleDefinition* role = definitions.colonists.findRole(command.job);
-		if (!role)
-			return finish(false, "unknown_role", std::string("no role definition for ") + roleName(command.job));
-		// Release first (C6.1): the old slot is free before the new role looks for work. A
-		// colonist on its way to (or at) a service keeps refilling: it holds no work slot.
-		if (!colonist->in_service)
-			releaseReservation(*colonist, "role changed");
-		colonist->job = command.job;
-		colonist->move_speed = role->move_speed;
-		plan_dirty = true;
-		colonist->job_retry_timer = 0.0f;
-		if (!colonist->in_service)
-			colonist->status = std::string("new role: ") + roleName(command.job);
-		++work_revision;
-		return finish(true, "ok", colonist->name + " is now a " + roleName(command.job));
-	}
 	case CommandKind::SetGodMode:
 		god_mode = command.flag;
 		++work_revision;
@@ -990,7 +965,7 @@ CommandResult ColonySimulation::apply(const GameCommand& command)
 	case CommandKind::PlaceCorridorStrip:
 		return placeCorridorStrip(command.cell, command.cell_to, command.along_x, command.side);
 	case CommandKind::CallRocket:
-		return callRocket(command.building);
+		return callRocket(command.building, command.crew);
 	}
 	return finish(false, "unknown_command", "unknown command");
 }
@@ -1001,13 +976,6 @@ bool ColonySimulation::setDoorOpen(std::size_t door_index, bool open)
 		return false;
 	grid.setDoorOpen(door_index, open);
 	return true;
-}
-
-bool ColonySimulation::assignJob(ColonistId id, Job job, std::string& reason)
-{
-	const CommandResult result = apply(GameCommand::assignJob(id, job));
-	reason = result.detail;
-	return result.accepted;
 }
 
 // ---------------------------------------------------------------------------- work (P05)
@@ -1379,7 +1347,7 @@ void ColonySimulation::planWork(PlanMode mode)
 	// are handed out one by one to the building with the highest need / (assigned + 1)
 	// (D'Hondt), ties by building ID.
 	//   Periodic:   a higher target applies at once, a lower one when two plans agree.
-	//   Structural: everything applies at once (building completed/switched, role, death, power).
+	//   Structural: everything applies at once (building completed/switched, death, power).
 	//   Event:      a workplace became able to run (start threshold): only higher targets
 	//               apply; and a building starting from 0 with nobody idle to take it gets
 	//               one worker from the building with the most workers above its plan.
@@ -1515,7 +1483,7 @@ void ColonySimulation::planWork(PlanMode mode)
 			building.work_target = std::min(building.work_target, countReservedWorkers(building) - 1);
 		}
 	}
-	// Buildings that are no workplace any more (switched off, a role changed) need nobody.
+	// Buildings that are no workplace any more (switched off) need nobody.
 	for (BuildingRecord& building : buildings)
 	{
 		const BuildingDefinition* def = findDefinition(building.type);
@@ -3401,7 +3369,7 @@ std::vector<Cell> ColonySimulation::arrivalCells(const BuildingRecord& pad, int 
 	return chosen;
 }
 
-CommandResult ColonySimulation::callRocket(BuildingId pad_id)
+CommandResult ColonySimulation::callRocket(BuildingId pad_id, const RocketCrew& requested_crew)
 {
 	CommandResult result;
 	auto finish = [&result](bool accepted, const std::string& code, const std::string& detail) {
@@ -3437,23 +3405,39 @@ CommandResult ColonySimulation::callRocket(BuildingId pad_id)
 	if (static_cast<int>(cells.size()) < batch)
 		return finish(false, "no_room", "Rocket not called: only " + std::to_string(cells.size()) + " free cells around " +
 			describeBuilding(pad_id) + " lead to an Exit Door, " + std::to_string(batch) + " are needed");
-	const ColonistRoleDefinition* role = definitions.colonists.findRole(scenario.arrival_default_job);
+	// The player's crew (crew panel) sets the roles; it is fitted to the batch in case the
+	// batch changed while the shuttle was on its way. No crew: arrivalDefaultJob for all.
+	RocketCrew crew = requested_crew;
+	if (crew.total() == 0)
+	{
+		const std::size_t job = static_cast<std::size_t>(scenario.arrival_default_job);
+		crew.counts[job] = batch;
+	}
+	crew.fitTo(batch);
+	std::vector<Job> arrival_jobs;   // Engineers, then Miners, then Farmers
+	for (Job job : RocketCrew::jobs)
+	{
+		if (crew.count(job) > 0 && !definitions.colonists.findRole(job))
+			return finish(false, "no_role", std::string("Rocket not called: no role definition for ") + roleName(job));
+		arrival_jobs.insert(arrival_jobs.end(), static_cast<std::size_t>(crew.count(job)), job);
+	}
 	const std::vector<std::string>& names = definitions.colonists.getNames();
-	if (!role || names.size() < colonists.size() + static_cast<std::size_t>(batch))
-		return finish(false, "no_role", "Rocket not called: no role or names left for the arrivals"); // initialize() prevents this
+	if (names.size() < colonists.size() + static_cast<std::size_t>(batch))
+		return finish(false, "no_names", "Rocket not called: no names left for the arrivals"); // initialize() prevents this
 
 	ColonistId next_id = INVALID_COLONIST;
 	for (const ColonistRecord& colonist : colonists)
 		next_id = std::max(next_id, colonist.id);
 	std::string arrived;
-	for (Cell cell : cells)
+	for (std::size_t i = 0; i < cells.size(); ++i)
 	{
+		const Cell cell = cells[i];
 		ColonistRecord colonist;
 		colonist.id = ++next_id;
 		colonist.name = names[colonists.size()];   // the next names of the pool, in ID order
-		colonist.job = scenario.arrival_default_job;
+		colonist.job = arrival_jobs[i];
 		colonist.needs = NeedValues();              // full needs (plan P09 item 4)
-		colonist.move_speed = role->move_speed;
+		colonist.move_speed = definitions.colonists.findRole(colonist.job)->move_speed;
 		colonist.last_cell = cell;
 		colonist.work_cell = cell;
 		colonist.position = grid.cellCenter(cell);
@@ -3468,8 +3452,11 @@ CommandResult ColonySimulation::callRocket(BuildingId pad_id)
 	plan_dirty = true;     // more workers: plan again at once
 	++work_revision;
 	evaluateOutcome();     // population-first victory may happen right now
-	return finish(true, "ok", "Rocket landed at " + describeBuilding(pad_id) + ": " + std::to_string(batch) + " " +
-		roleName(scenario.arrival_default_job) + (batch == 1 ? "" : "s") + " arrived (" + arrived + "); " +
+	std::string roles;
+	for (Job job : RocketCrew::jobs)
+		if (crew.count(job) > 0)
+			roles += (roles.empty() ? "" : ", ") + std::to_string(crew.count(job)) + " " + roleName(job) + (crew.count(job) == 1 ? "" : "s");
+	return finish(true, "ok", "Rocket landed at " + describeBuilding(pad_id) + ": " + roles + " arrived (" + arrived + "); " +
 		std::to_string(ark_passengers) + " passengers left aboard the Ark");
 }
 

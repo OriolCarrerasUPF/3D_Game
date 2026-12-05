@@ -34,6 +34,10 @@ namespace
 	constexpr float help_panel_height = 480.0f;
 	constexpr float outcome_panel_width = 560.0f;
 	constexpr float outcome_panel_height = 200.0f;
+	constexpr float crew_panel_width = 340.0f;
+	constexpr float crew_panel_height = 236.0f;
+	constexpr float crew_row_height = 34.0f;
+	constexpr float crew_step_size = 30.0f;
 
 	float buttonWidth(UiButton button)
 	{
@@ -86,15 +90,9 @@ void ColonyUI::layout(float new_width, float new_height)
 	buttons[static_cast<int>(UiButton::ToggleBuilding)] =
 		UiRect{ popup.x + popup.w - close_size - 12.0f - toggle_width, popup.y + 6.0f, toggle_width, close_size };
 
-	// Role buttons along the bottom of the colonist popup: [Engineer][Miner][Farmer].
-	const float job_gap = 6.0f;
-	const float job_w = (popup.w - 24.0f - 2.0f * job_gap) / 3.0f;
-	const float job_y = popup.y + popup.h - job_button_height - 10.0f;
-	const UiButton jobs[] = { UiButton::JobEngineer, UiButton::JobMiner, UiButton::JobFarmer };
-	for (int i = 0; i < 3; ++i)
-		buttons[static_cast<int>(jobs[i])] = UiRect{ popup.x + 12.0f + i * (job_w + job_gap), job_y, job_w, job_button_height };
 	// P09 "Call rocket" along the bottom of the Landing Pad popup (a pad has no occupant rows).
-	buttons[static_cast<int>(UiButton::CallRocket)] = UiRect{ popup.x + 12.0f, job_y, popup.w - 24.0f, job_button_height };
+	const float rocket_y = popup.y + popup.h - job_button_height - 10.0f;
+	buttons[static_cast<int>(UiButton::CallRocket)] = UiRect{ popup.x + 12.0f, rocket_y, popup.w - 24.0f, job_button_height };
 
 	const float panel_w = std::min(build_panel_width, width - 20.0f);
 	build_panel = UiRect{ (width - panel_w) * 0.5f, height - help_bar_height - build_panel_height - 8.0f, panel_w, build_panel_height };
@@ -138,6 +136,28 @@ void ColonyUI::layout(float new_width, float new_height)
 	buttons[static_cast<int>(UiButton::HelpBack)] =
 		UiRect{ help_panel.x + (help_w - 160.0f) * 0.5f, help_panel.y + help_h - menu_button_height - 14.0f, 160.0f, menu_button_height };
 
+	// Crew panel, centred: one row per role ([-] count [+]), Launch and Cancel at the bottom.
+	{
+		const float crew_w = std::min(crew_panel_width, width - 40.0f);
+		const float crew_h = std::min(crew_panel_height, height - 40.0f);
+		crew_panel_rect = UiRect{ (width - crew_w) * 0.5f, (height - crew_h) * 0.5f, crew_w, crew_h };
+		const float minus_x = crew_panel_rect.x + crew_w - 24.0f - 2.0f * crew_step_size - 48.0f;
+		for (int row = 0; row < 3; ++row)
+		{
+			const Job job = RocketCrew::jobs[row];
+			const float row_y = crew_panel_rect.y + 64.0f + row * crew_row_height;
+			buttons[static_cast<int>(crewButton(job, false))] = UiRect{ minus_x, row_y, crew_step_size, crew_step_size - 4.0f };
+			buttons[static_cast<int>(crewButton(job, true))] =
+				UiRect{ minus_x + crew_step_size + 48.0f, row_y, crew_step_size, crew_step_size - 4.0f };
+		}
+		const float gap = 12.0f;
+		const float button_w = (crew_w - 32.0f - gap) * 0.5f;
+		const float button_y = crew_panel_rect.y + crew_h - menu_button_height - 14.0f;
+		buttons[static_cast<int>(UiButton::CrewLaunch)] = UiRect{ crew_panel_rect.x + 16.0f, button_y, button_w, menu_button_height };
+		buttons[static_cast<int>(UiButton::CrewCancel)] =
+			UiRect{ crew_panel_rect.x + 16.0f + button_w + gap, button_y, button_w, menu_button_height };
+	}
+
 	// P09 outcome panel, P10 Restart / Main menu buttons along its bottom.
 	const float outcome_w = std::min(outcome_panel_width, width - 40.0f);
 	outcome_panel = UiRect{ (width - outcome_w) * 0.5f, height * 0.5f - outcome_panel_height * 0.5f, outcome_w, outcome_panel_height };
@@ -171,6 +191,10 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 		return screen == UiScreen::Help;
 	case UiButton::OutcomeRestart: case UiButton::OutcomeMenu:
 		return isOutcomeVisible() && !pause_menu;
+	case UiButton::CrewEngineerLess: case UiButton::CrewEngineerMore: case UiButton::CrewMinerLess:
+	case UiButton::CrewMinerMore: case UiButton::CrewFarmerLess: case UiButton::CrewFarmerMore:
+	case UiButton::CrewLaunch: case UiButton::CrewCancel:
+		return isCrewPanelOpen();
 	default:
 		break;
 	}
@@ -179,8 +203,6 @@ bool ColonyUI::isButtonVisible(UiButton button) const
 		return false;
 	if (button == UiButton::ClosePopup)
 		return isPopupVisible();
-	if (button == UiButton::JobEngineer || button == UiButton::JobMiner || button == UiButton::JobFarmer)
-		return selected_colonist != INVALID_COLONIST;
 	if (button == UiButton::ToggleBuilding)
 		return isBuildingToggleAvailable();
 	if (button == UiButton::CallRocket)
@@ -218,7 +240,7 @@ UiRect ColonyUI::getOccupantRowRect(int row) const
 
 int ColonyUI::occupantRowAt(float x, float y) const
 {
-	if (isModal())
+	if (isModal() || isOverCrewPanel(x, y))
 		return -1;
 	for (int row = 0; row < getVisibleOccupantRows(); ++row)
 		if (getOccupantRowRect(row).contains(x, y))
@@ -228,9 +250,13 @@ int ColonyUI::occupantRowAt(float x, float y) const
 
 UiButton ColonyUI::buttonAt(float x, float y) const
 {
+	// The crew panel is drawn over the HUD and the popup: only its buttons answer there.
+	const bool over_crew = isOverCrewPanel(x, y);
 	for (int i = 0; i < static_cast<int>(UiButton::Count); ++i)
 	{
 		const UiButton button = static_cast<UiButton>(i);
+		if (over_crew && i < static_cast<int>(UiButton::CrewEngineerLess))
+			continue;
 		if (isButtonVisible(button) && buttons[i].contains(x, y))
 			return button;
 	}
@@ -299,7 +325,7 @@ const BuildMenuItem* ColonyUI::getSelectedBuildItem() const
 
 int ColonyUI::buildTabAt(float x, float y) const
 {
-	if (!build_mode || isModal())
+	if (!build_mode || isModal() || isOverCrewPanel(x, y))
 		return -1;
 	for (int tab = 0; tab < build_tab_count; ++tab)
 		if (getBuildTabRect(tab).contains(x, y))
@@ -309,7 +335,7 @@ int ColonyUI::buildTabAt(float x, float y) const
 
 int ColonyUI::buildItemAt(float x, float y) const
 {
-	if (!build_mode || isModal())
+	if (!build_mode || isModal() || isOverCrewPanel(x, y))
 		return -1;
 	const std::vector<int> visible = getVisibleBuildItems();
 	for (std::size_t slot = 0; slot < visible.size(); ++slot)
@@ -326,7 +352,7 @@ bool ColonyUI::isPointerOverUi(float x, float y) const
 	return top_bar.contains(x, y) || resource_bar.contains(x, y) || help_bar.contains(x, y) ||
 		objectives_panel.contains(x, y) || (isOutcomeVisible() && outcome_panel.contains(x, y)) ||
 		(isTutorialVisible() && tutorial_panel.contains(x, y)) ||
-		(isPopupVisible() && popup.contains(x, y)) ||
+		(isPopupVisible() && popup.contains(x, y)) || isOverCrewPanel(x, y) ||
 		(build_mode && build_panel.contains(x, y));
 }
 
@@ -450,6 +476,15 @@ UiPointerResult ColonyUI::handlePointer(const PointerEvent& event)
 				screen = help_return;
 			else if (result.action == UiAction::ResumeGame)
 				pause_menu = false;
+			else if (result.action == UiAction::AdjustCrew)
+			{
+				Job job = Job::Engineer;
+				bool more = false;
+				if (crewButtonJob(previous_pressed, job, more))
+					more ? crew.add(job, crew_batch) : crew.remove(job);
+			}
+			else if (result.action == UiAction::CancelCrew)
+				crew_panel = false;
 		}
 		return result;
 	case Capture::Panel:
@@ -496,6 +531,9 @@ void ColonyUI::resetForRestart()
 	screen = UiScreen::Playing;
 	building_toggle = false;
 	rocket_call = false;
+	crew_panel = false;
+	crew = RocketCrew();
+	crew_batch = 0;
 	corridor_side = 1;
 	capture = Capture::None;
 	pressed = UiButton::None;
@@ -520,6 +558,11 @@ ColonyUI::CancelResult ColonyUI::cancel()
 	{
 		pause_menu = false;
 		return CancelResult::PauseMenu;
+	}
+	if (crew_panel)
+	{
+		crew_panel = false;
+		return CancelResult::CrewPanel;
 	}
 	if (build_mode)
 	{
@@ -556,9 +599,6 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::Build: return "Build (B)";
 	case UiButton::Overlay: return "Debug (F3)";
 	case UiButton::ClosePopup: return "x";
-	case UiButton::JobEngineer: return "Engineer";
-	case UiButton::JobMiner: return "Miner";
-	case UiButton::JobFarmer: return "Farmer";
 	case UiButton::ToggleBuilding: return "Switch off";
 	case UiButton::CallRocket: return "Call rocket (L)";
 	case UiButton::MenuStart: return "Start";
@@ -575,6 +615,10 @@ const char* ColonyUI::buttonLabel(UiButton button)
 	case UiButton::OutcomeMenu: return "Main menu";
 	case UiButton::TutorialNext: return "Next step";
 	case UiButton::TutorialEnd: return "End tutorial";
+	case UiButton::CrewEngineerLess: case UiButton::CrewMinerLess: case UiButton::CrewFarmerLess: return "-";
+	case UiButton::CrewEngineerMore: case UiButton::CrewMinerMore: case UiButton::CrewFarmerMore: return "+";
+	case UiButton::CrewLaunch: return "Launch (L)";
+	case UiButton::CrewCancel: return "Cancel";
 	default: return "";
 	}
 }
@@ -589,15 +633,17 @@ UiAction ColonyUI::actionFor(UiButton button)
 	case UiButton::Build: return UiAction::ToggleBuildMode;
 	case UiButton::Overlay: return UiAction::ToggleOverlay;
 	case UiButton::ClosePopup: return UiAction::CloseSelection;
-	case UiButton::JobEngineer: return UiAction::AssignEngineer;
-	case UiButton::JobMiner: return UiAction::AssignMiner;
-	case UiButton::JobFarmer: return UiAction::AssignFarmer;
 	case UiButton::ToggleBuilding: return UiAction::ToggleBuilding;
 	case UiButton::CallRocket: return UiAction::CallRocket;
 	case UiButton::MenuStart: return UiAction::StartGame;
 	case UiButton::MenuTutorial: return UiAction::StartTutorial;
 	case UiButton::TutorialNext: return UiAction::TutorialNext;
 	case UiButton::TutorialEnd: return UiAction::TutorialEnd;
+	case UiButton::CrewEngineerLess: case UiButton::CrewEngineerMore: case UiButton::CrewMinerLess:
+	case UiButton::CrewMinerMore: case UiButton::CrewFarmerLess: case UiButton::CrewFarmerMore:
+		return UiAction::AdjustCrew;
+	case UiButton::CrewLaunch: return UiAction::LaunchRocket;
+	case UiButton::CrewCancel: return UiAction::CancelCrew;
 	case UiButton::MenuHelp: return UiAction::ShowHelp;
 	case UiButton::PauseHelp: return UiAction::ShowHelp;
 	case UiButton::HelpBack: return UiAction::CloseHelp;
@@ -612,26 +658,42 @@ UiAction ColonyUI::actionFor(UiButton button)
 	}
 }
 
-UiButton ColonyUI::jobButton(Job job)
+void ColonyUI::openCrewPanel(int batch)
+{
+	if (batch <= 0)
+		return;
+	if (crew.total() == 0)
+		crew = RocketCrew::balanced(batch);
+	else
+		crew.fitTo(batch);
+	setBuildMode(false);
+	crew_batch = batch;
+	crew_panel = true;
+}
+
+bool ColonyUI::crewButtonJob(UiButton button, Job& job, bool& more)
+{
+	switch (button)
+	{
+	case UiButton::CrewEngineerLess: job = Job::Engineer; more = false; return true;
+	case UiButton::CrewEngineerMore: job = Job::Engineer; more = true; return true;
+	case UiButton::CrewMinerLess: job = Job::Miner; more = false; return true;
+	case UiButton::CrewMinerMore: job = Job::Miner; more = true; return true;
+	case UiButton::CrewFarmerLess: job = Job::Farmer; more = false; return true;
+	case UiButton::CrewFarmerMore: job = Job::Farmer; more = true; return true;
+	default: return false;
+	}
+}
+
+UiButton ColonyUI::crewButton(Job job, bool more)
 {
 	switch (job)
 	{
-	case Job::Engineer: return UiButton::JobEngineer;
-	case Job::Miner: return UiButton::JobMiner;
-	case Job::Farmer: return UiButton::JobFarmer;
+	case Job::Engineer: return more ? UiButton::CrewEngineerMore : UiButton::CrewEngineerLess;
+	case Job::Miner: return more ? UiButton::CrewMinerMore : UiButton::CrewMinerLess;
+	case Job::Farmer: return more ? UiButton::CrewFarmerMore : UiButton::CrewFarmerLess;
 	}
 	return UiButton::None;
-}
-
-bool ColonyUI::jobForAction(UiAction action, Job& out_job)
-{
-	switch (action)
-	{
-	case UiAction::AssignEngineer: out_job = Job::Engineer; return true;
-	case UiAction::AssignMiner: out_job = Job::Miner; return true;
-	case UiAction::AssignFarmer: out_job = Job::Farmer; return true;
-	default: return false;
-	}
 }
 
 const char* ColonyUI::jobName(Job job)

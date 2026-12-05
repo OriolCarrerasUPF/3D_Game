@@ -363,7 +363,6 @@ TEST_CASE("restart: a restarted simulation is exactly a fresh start")
 		if (building.type == BuildingType::LandingPad)
 			pad = building.id;
 	CHECK(played.apply(GameCommand::callRocket(pad)).accepted);
-	CHECK(played.apply(GameCommand::assignJob(1, Job::Farmer)).accepted);
 	CHECK(played.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0)).accepted);
 	run(played, 90.0f);
 	CHECK(played.getColonists().size() == 26u);

@@ -96,7 +96,7 @@ TEST_CASE("work plan: shipped colonists.json has the work section")
 	CHECK_EQ(rules.stock_targets[ResourceType::Steel], 40);
 	CHECK_EQ(rules.stock_targets[ResourceType::Components], 40);
 	CHECK_EQ(rules.stock_targets[ResourceType::Aurite], 0);   // no limit: always needed
-	CHECK_NEAR(rules.vegetables_per_colonist, 2.0, 1e-6);
+	CHECK_NEAR(rules.vegetables_per_colonist, 3.0, 1e-6);
 }
 
 TEST_CASE("work plan: the work section is optional, strict and has no fixed vegetable target")

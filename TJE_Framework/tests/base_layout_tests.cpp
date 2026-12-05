@@ -260,17 +260,6 @@ TEST_CASE("base layout: a Miner works hidden inside the processor dome (acceptan
 	const std::vector<ColonistId> inside = simulation.occupants(processor->id);
 	CHECK_EQ(inside.size(), static_cast<std::size_t>(1));
 	CHECK(!inside.empty() && inside[0] == worker);
-
-	// Changing role releases the slot: the colonist leaves the dome (visible again).
-	std::string reason;
-	CHECK(simulation.assignJob(worker, Job::Engineer, reason));
-	CHECK_EQ(miner->current_dome, INVALID_BUILDING);
-	CHECK(simulation.occupants(processor->id).empty());
-	// P06 idle rule: the new Engineer has no job, so it waits at the nearest dome
-	// entrance, which is where it stands: inside the processor again, but idle.
-	simulation.tick(1.0f / 30.0f);
-	CHECK(miner->state == ColonistState::Idle);
-	CHECK(!miner->reservation.active());
 }
 
 TEST_CASE("base layout: same inputs give the same base (deterministic replay)")

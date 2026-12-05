@@ -23,9 +23,10 @@ Camera          WASD or arrows pan, Q/E or middle-drag rotate, mouse wheel zoom
 Select          left click a colonist, building or resource deposit
 Build           B opens the build panel; click to place, R rotates;
                 corridors are dragged from the base (R direction, Shift+R side)
-Roles           Engineer / Miner / Farmer buttons in the colonist popup
+Roles           fixed for life: chosen in the rocket crew panel
 Switch          Switch off / on in the building popup
-Rocket          select a powered Landing Pad, then Call rocket or L
+Rocket          select a powered Landing Pad, Call rocket or L, set the roles
+                of the 10 passengers (they must add up to 10), Launch or L/Enter
 Time            Space pause, - and + speed
 Menu            Esc cancels what is open; with nothing open it opens the pause menu
                 (Resume, Help, Restart, Main menu, Quit)

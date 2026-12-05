@@ -206,14 +206,15 @@ TEST_CASE("economy: two Aurite Processors competing for the same inputs never ov
 	second.origin = Cell{ 46, 26 };
 	scenario.initial_buildings.push_back(second);
 	scenario.initial_inventory = amounts({ { ResourceType::Steel, 7 }, { ResourceType::Components, 7 } });
+	// Engineers run the Aurite Processor (5 slots): six more Engineers from the start, so
+	// the first processor fills up and the second one is staffed too.
+	for (InitialColonistDefinition& colonist : scenario.initial_colonists)
+		if (colonist.id >= 1 && colonist.id <= 6)
+			colonist.job = Job::Engineer;
 	ColonySimulation simulation;
 	if (!start(simulation, scenario))
 		return;
 	isolateAurite(simulation);
-	// Engineers run the Aurite Processor (5 slots): six more Engineers, so the first
-	// processor fills up and the second one is staffed too.
-	for (ColonistId id = 1; id <= 6; ++id)
-		CHECK(simulation.apply(GameCommand::assignJob(id, Job::Engineer)).accepted);
 	std::vector<const BuildingRecord*> processors;
 	for (const BuildingRecord& building : simulation.getBuildings())
 		if (building.type == BuildingType::AuriteProcessor)

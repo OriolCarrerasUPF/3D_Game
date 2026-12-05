@@ -3,7 +3,8 @@
 scene.json is the static *visual* layout; scenario.json is the authoritative grid /
 navigation data. Generating one from the other keeps them consistent:
 
-* every grid cell gets a terrain tile (instanced as one draw group);
+* the ground is not in the scene: it is the height-map terrain built at load time from
+  terrain.json (src/game/terrain_heightfield.*, images from tools/generate_terrain.py);
 * the only blocking instances are the deposits and the static blockers declared in
   scenario.json, and each one is centred on its footprint;
 * since P05B there is no predefined base: Exit Doors, corridors (floors, walls,
@@ -31,7 +32,6 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "arkfall"
 
 # Visual authoring choices (scene-only; gameplay data stays in scenario.json).
-TERRAIN_ASSET = "terrain_tile"
 DEPOSIT_VISUALS = {
     "iron": {"assetId": "iron_deposit", "materialId": "resource"},
     "copper": {"assetId": "copper_deposit", "materialId": "resource_copper"},
@@ -160,12 +160,6 @@ def build_scene(scenario, assets, grid: Grid):
         if material is not None:
             item["materialId"] = material
         instances.append(item)
-
-    # Terrain: one 1x1 m tile per grid cell (instanced as one draw group).
-    for z in range(grid.height):
-        for x in range(grid.width):
-            cx, cz = grid.center((x, z))
-            add(f"terrain_{x:02d}_{z:02d}", TERRAIN_ASSET, (cx, 0.0, cz))
 
     def centred_prop(instance_id, visual, rect_min, rect_max):
         asset = assets[visual["assetId"]]

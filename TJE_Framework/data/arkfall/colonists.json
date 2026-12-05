@@ -1,9 +1,15 @@
 {
   "schemaVersion": 1,
   "roles": [
-    { "job": "engineer", "assetId": "astronaut_engineer", "materialId": "crew_engineer", "moveSpeed": 1.8 },
-    { "job": "miner", "assetId": "astronaut_miner", "materialId": "crew_miner", "moveSpeed": 1.8 },
-    { "job": "farmer", "assetId": "astronaut_farmer", "materialId": "crew_farmer", "moveSpeed": 1.8 }
+    { "job": "engineer", "assetId": "astronaut_engineer", "materialId": "crew_engineer", "moveSpeed": 1.8,
+      "parts": { "body": "astronaut_engineer_body", "legLeft": "astronaut_engineer_leg_l", "legRight": "astronaut_engineer_leg_r",
+        "armLeft": "astronaut_engineer_arm_l", "armRight": "astronaut_engineer_arm_r" } },
+    { "job": "miner", "assetId": "astronaut_miner", "materialId": "crew_miner", "moveSpeed": 1.8,
+      "parts": { "body": "astronaut_miner_body", "legLeft": "astronaut_miner_leg_l", "legRight": "astronaut_miner_leg_r",
+        "armLeft": "astronaut_miner_arm_l", "armRight": "astronaut_miner_arm_r" } },
+    { "job": "farmer", "assetId": "astronaut_farmer", "materialId": "crew_farmer", "moveSpeed": 1.8,
+      "parts": { "body": "astronaut_farmer_body", "legLeft": "astronaut_farmer_leg_l", "legRight": "astronaut_farmer_leg_r",
+        "armLeft": "astronaut_farmer_arm_l", "armRight": "astronaut_farmer_arm_r" } }
   ],
   "needs": {
     "refillThreshold": 20,

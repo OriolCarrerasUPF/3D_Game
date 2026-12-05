@@ -20,6 +20,8 @@ namespace
 	constexpr float camera_far_plane = 1000.0f;
 	constexpr float click_slop_pixels = 6.0f;   // a press that moves farther is not a click
 	constexpr float frame_padding_metres = 2.0f;
+	constexpr float camera_terrain_clearance = 6.0f;  // metres kept between the eye and the relief
+	constexpr const char* terrain_path = "data/arkfall/terrain.json";
 }
 
 Game* Game::instance = NULL;
@@ -92,6 +94,10 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	if (!building_result)
 		throw std::runtime_error(building_result.error->describe());
 
+	TerrainLoadResult terrain_result = loadTerrainDefinition(terrain_path);
+	if (!terrain_result)
+		throw std::runtime_error(terrain_result.error->describe());
+
 	// Only assets referenced by data are loaded: the static scene, the role visuals used
 	// for colonist views and the building visuals of buildings.json.
 	std::set<std::string> referenced_assets;
@@ -101,6 +107,9 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	{
 		(void)job;
 		referenced_assets.insert(role.asset_id);
+		if (role.parts)
+			referenced_assets.insert({ role.parts->body, role.parts->leg_left, role.parts->leg_right,
+				role.parts->arm_left, role.parts->arm_right });
 	}
 	for (const BuildingDefinition& building : definitions.buildings.getDefinitions())
 		for (const BuildingVisualDefinition& visual : building.visuals)
@@ -108,12 +117,30 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 	// P05B: corridor walls, arches and junction caps placed by the view rules (plan C5.2).
 	for (const char* piece : { base_layout::wall_asset_id, base_layout::arch_asset_id, base_layout::junction_asset_id })
 		referenced_assets.insert(piece);
+	// The shuttle that lands on the Landing Pad and its plume.
+	for (const char* piece : { ColonyWorld::rocket_asset_id, ColonyWorld::rocket_flame_outer_asset_id,
+		ColonyWorld::rocket_flame_inner_asset_id })
+		referenced_assets.insert(piece);
 
 	// Validate all authored JSON and references before creating any OpenGL assets.
 	showLoading("Loading models and shaders...");
 	AssetCatalogLoadResult resource_result = asset_catalog.loadReferencedAssets(referenced_assets);
 	if (!resource_result)
 		throw std::runtime_error(resource_result.error->describe());
+
+	showLoading("Building the terrain...");
+	{
+		// The relief is centred on the playable grid and kept flat inside it.
+		const ScenarioDefinition& scenario = scenario_result.scenario;
+		PlayArea play_area;
+		play_area.min_x = scenario.grid.origin_x;
+		play_area.min_z = scenario.grid.origin_z;
+		play_area.max_x = scenario.grid.origin_x + scenario.grid.width * scenario.grid.cell_size;
+		play_area.max_z = scenario.grid.origin_z + scenario.grid.height * scenario.grid.cell_size;
+		std::string terrain_error;
+		if (!terrain.load(terrain_result.definition, play_area, terrain_error))
+			throw std::runtime_error(terrain_error);
+	}
 
 	showLoading("Preparing the colony...");
 	DataLoadError scene_build_error;
@@ -150,7 +177,7 @@ Game::Game(int window_width, int window_height, SDL_Window* window, const std::s
 
 	std::cout << " + Controls: WASD/arrows pan, Q/E or middle-drag rotate, wheel zoom, left-click select, "
 		"B build mode (click to place, drag corridors), R rotate / corridor direction, Shift+R corridor side, Space pause, -/+ speed, "
-		"Esc/right-click cancel; colonist popup: role buttons; building popup: Switch off/on; "
+		"Esc/right-click cancel; building popup: Switch off/on; "
 		"Landing Pad selected: Call rocket button or L" << std::endl;
 	std::cout << " + Keys: G God Mode (H colonists, V victory), F3 overlay; Debug builds: F4 obstacle ahead of the colonist, F6 clear obstacles, "
 		"F7 open/close Exit Door; F8 edge scrolling" << std::endl;
@@ -218,7 +245,11 @@ void Game::frameInitialView()
 
 void Game::applyCameraToFramework()
 {
-	camera->lookAt(strategy_camera.getEye(), strategy_camera.getFocus(), Vector3(0.0f, 1.0f, 0.0f));
+	// The map is flat, but the eye can swing out over the relief around it: lift it so it
+	// never ends up inside a mountain (it keeps looking at the same focus).
+	Vector3 eye = strategy_camera.getEye();
+	eye.y = std::max(eye.y, terrain.heightAt(eye.x, eye.z) + camera_terrain_clearance);
+	camera->lookAt(eye, strategy_camera.getFocus(), Vector3(0.0f, 1.0f, 0.0f));
 	camera->setPerspective(strategy_camera.getSettings().vertical_fov_degrees,
 		window_width / static_cast<float>(window_height), camera_near_plane, camera_far_plane);
 }
@@ -294,7 +325,11 @@ void Game::update(double seconds_elapsed)
 		colony_world.setPlacementPreview(PlacementPreview());
 	}
 
-	// 3. Player/debug commands, once per frame, before the ticks (plan C4).
+	// 3. The rocket flies on game time (stopped while paused or behind a menu); its
+	//    touchdown queues the arrival. Then the player/debug commands, once per frame,
+	//    before the ticks (plan C4).
+	updateRocketFlight(modal || simulation_clock.isPaused()
+		? 0.0f : real_dt * static_cast<float>(simulation_clock.getTimeScale()));
 	applyQueuedCommands();
 
 	// 4. Gameplay advances only in fixed steps, and only while playing (not on the title,
@@ -345,13 +380,24 @@ void Game::update(double seconds_elapsed)
 	// P09: the Call rocket button is offered on a completed Landing Pad (the reason a call is
 	// refused is shown in the popup and in the command result).
 	ui.setRocketCallAvailable(selectedLandingPad() != nullptr);
+	// The crew panel belongs to the selected pad: it closes when the pad is no longer
+	// selected, a shuttle is already flying or the game is over.
+	if (ui.isCrewPanelOpen() && (!selectedLandingPad() || rocket_flight.isActive() || simulation.isGameOver()))
+		ui.closeCrewPanel();
 	// P10: the outcome panel (with Restart and Main menu) shows once the game is over.
 	ui.setOutcomeVisible(simulation.isGameOver());
 	updateTutorial(real_dt);
 	colony_world.setSelectedColonist(ui.getSelectedColonist());
 	colony_world.setSelectedBuilding(ui.getSelectedBuilding());
 	colony_world.setSelectedDeposit(ui.getSelectedDeposit());
-	colony_world.syncVisuals(simulation, static_cast<float>(simulation_clock.getInterpolationAlpha()));
+	// Colonist animations run on game time: stopped while paused or after the outcome,
+	// faster at higher speeds.
+	const float animation_dt = simulation_clock.isPaused() || simulation.isGameOver()
+		? 0.0f : real_dt * static_cast<float>(simulation_clock.getTimeScale());
+	colony_world.syncVisuals(simulation, static_cast<float>(simulation_clock.getInterpolationAlpha()), animation_dt);
+	colony_world.setRocket(rocket_flight.pose(), modal || simulation_clock.isPaused()
+		? 0.0f : real_dt * static_cast<float>(simulation_clock.getTimeScale()));
+	updateRocketSound(real_dt, modal || simulation_clock.isPaused());
 	ui.update(real_dt);
 }
 
@@ -523,10 +569,7 @@ void Game::applyQueuedCommands()
 		else if (command.kind == CommandKind::PlaceBuilding || command.kind == CommandKind::PlaceCorridorStrip)
 			playSound("build");
 		else if (command.kind == CommandKind::CallRocket)
-		{
-			playSound("rocket");
-			tutorial.notify(TutorialEvent::RocketCalled);
-		}
+			tutorial.notify(TutorialEvent::RocketCalled);   // the engines were heard on the way down
 		else if (command.kind == CommandKind::GodFillPopulation || command.kind == CommandKind::GodWin)
 			playSound("rocket");
 	}
@@ -569,6 +612,9 @@ void Game::restartGame()
 	// Plan P10 items 7-8: everything that belongs to one play session is reset together.
 	// Queued orders and pointer state belong to the old session and are dropped.
 	command_queue.clear();
+	rocket_flight.reset();   // its views go with clearSimulationViews() below
+	rocket_crew = RocketCrew();
+	stopRocketSound();
 	pending_world_click = false;
 	world_press_active = false;
 	middle_dragging = false;
@@ -614,22 +660,23 @@ void Game::handleUiAction(UiAction action)
 	case UiAction::SlowDown: setSpeedLevel(speed_level - 1); break;
 	case UiAction::SpeedUp: setSpeedLevel(speed_level + 1); break;
 	case UiAction::ToggleOverlay: colony_world.setDebugOverlayVisible(!colony_world.isDebugOverlayVisible()); break;
-	case UiAction::AssignEngineer:
-	case UiAction::AssignMiner:
-	case UiAction::AssignFarmer:
-	{
-		// Role change from the colonist popup goes through the command queue (P05).
-		Job job = Job::Engineer;
-		if (ColonyUI::jobForAction(action, job) && ui.getSelectedColonist() != INVALID_COLONIST)
-			queueCommand(GameCommand::assignJob(ui.getSelectedColonist(), job));
-		break;
-	}
 	case UiAction::ToggleBuilding:    // P08 building popup: switch on/off through the command queue
 		if (const BuildingRecord* building = simulation.findBuilding(ui.getSelectedBuilding()))
 			queueCommand(GameCommand::setBuildingEnabled(building->id, !building->enabled));
 		break;
-	case UiAction::CallRocket:        // P09 Landing Pad popup: one call = one queued command = one batch
-		callRocketFromSelection();
+	case UiAction::CallRocket:        // P09 Landing Pad popup: choose the crew first
+		openCrewPanelFromSelection();
+		break;
+	case UiAction::LaunchRocket:      // crew panel: one launch = one queued command = one batch
+		// The player sets every role; the roles must add up to the batch.
+		if (!ui.isCrewComplete())
+		{
+			ui.showMessage("The crew must have a total of " + std::to_string(ui.getCrewBatch()) + " colonists (now " +
+				std::to_string(ui.getRocketCrew().total()) + ")");
+			playSound("refused");
+			break;
+		}
+		callRocketFromSelection(ui.getRocketCrew());
 		break;
 	// P10 screens and menus (ColonyUI already switched its screen where it owns it).
 	case UiAction::StartGame:
@@ -696,17 +743,109 @@ const BuildingRecord* Game::selectedLandingPad() const
 	return building && building->type == BuildingType::LandingPad && building->isComplete() ? building : nullptr;
 }
 
-void Game::callRocketFromSelection()
+void Game::openCrewPanelFromSelection()
 {
-	// Plan P09 item 1: the button and the L key (GDD shortcut) queue exactly one call per
-	// press; selecting the pad never calls it, and key repeats are ignored in onKeyDown.
-	if (const BuildingRecord* pad = selectedLandingPad())
-		queueCommand(GameCommand::callRocket(pad->id));
-	else
+	// Plan P09 item 1: the button and the L key (GDD shortcut) open the crew panel once per
+	// press; selecting the pad never does, and key repeats are ignored in onKeyDown.
+	const BuildingRecord* pad = selectedLandingPad();
+	if (!pad)
 	{
 		ui.showMessage("Select a completed Landing Pad, then press L (or its Call rocket button)");
 		playSound("refused");
+		return;
 	}
+	if (rocket_flight.isActive())
+	{
+		ui.showMessage("The shuttle is already on its way: wait until it has left the pad");
+		playSound("refused");
+		return;
+	}
+	// A call the simulation would refuse now (no power, no Exit Door, no passengers, no
+	// room around the pad...) is sent at once, so the player hears and reads why.
+	const int batch = simulation.nextRocketBatch();
+	if (batch <= 0 || !simulation.rocketCallProblem(*pad).empty() ||
+		static_cast<int>(simulation.arrivalCells(*pad, batch).size()) < batch)
+	{
+		queueCommand(GameCommand::callRocket(pad->id));
+		return;
+	}
+	ui.openCrewPanel(batch);
+}
+
+void Game::callRocketFromSelection(const RocketCrew& crew)
+{
+	ui.closeCrewPanel();
+	const BuildingRecord* pad = selectedLandingPad();
+	if (!pad)
+	{
+		ui.showMessage("Select a completed Landing Pad, then press L (or its Call rocket button)");
+		playSound("refused");
+		return;
+	}
+	if (rocket_flight.isActive())
+	{
+		ui.showMessage("The shuttle is already on its way: wait until it has left the pad");
+		playSound("refused");
+		return;
+	}
+	// A call the simulation would refuse now (no power, no Exit Door, no room around the
+	// pad...) is sent at once, so the player hears and reads why. An accepted one sends the
+	// shuttle down first: the colonists arrive when it touches the deck.
+	const int batch = simulation.nextRocketBatch();
+	if (!simulation.rocketCallProblem(*pad).empty() ||
+		static_cast<int>(simulation.arrivalCells(*pad, batch).size()) < batch)
+	{
+		queueCommand(GameCommand::callRocket(pad->id, crew));
+		return;
+	}
+	rocket_crew = crew;
+	Vector3 centre;
+	for (Cell cell : pad->footprint_cells)
+		centre = centre + simulation.getGrid().cellCenter(cell);
+	centre = centre * (1.0f / static_cast<float>(std::max<std::size_t>(pad->footprint_cells.size(), 1)));
+	centre.y = 0.0f;
+	rocket_flight.start(pad->id, centre);
+	ui.showMessage("Shuttle from the Ark on approach: " + std::to_string(batch) + " colonists aboard");
+}
+
+void Game::updateRocketFlight(float game_dt)
+{
+	const BuildingId pad = rocket_flight.getPad();
+	if (rocket_flight.advance(game_dt) && simulation.findBuilding(pad))
+		queueCommand(GameCommand::callRocket(pad, rocket_crew));   // touchdown: the batch lands now
+}
+
+void Game::updateRocketSound(float real_dt, bool silenced)
+{
+	constexpr float max_volume = 0.85f;
+	constexpr float rise_rate = 5.0f;   // 1/s: how fast the volume follows a louder target
+	constexpr float fall_rate = 2.0f;   // 1/s: slower when it gets quieter (no abrupt cut)
+	constexpr float engine_sample_rate = 22050.0f;   // tools/generate_sounds.py RATE
+	const rocket_landing::Pose pose = rocket_flight.pose();
+	const float target = silenced ? 0.0f : max_volume * rocket_landing::engineVolume(pose);
+
+	if (target > 0.0f && !rocket_engine_channel)
+	{
+		rocket_engine_volume = 0.0f;
+		rocket_engine_channel = Audio::Play("data/audio/rocket_engine.wav", 0.0f, BASS_SAMPLE_LOOP);
+	}
+	if (!rocket_engine_channel)
+		return;
+	const float rate = target > rocket_engine_volume ? rise_rate : fall_rate;
+	rocket_engine_volume += (target - rocket_engine_volume) * (1.0f - std::exp(-rate * std::max(real_dt, 0.0f)));
+	Audio::ChangeVolume(rocket_engine_channel, rocket_engine_volume);
+	BASS_ChannelSetAttribute(rocket_engine_channel, BASS_ATTRIB_FREQ, engine_sample_rate * rocket_landing::enginePitch(pose));
+	// Once the flight is over (or the engines are off on the pad) and the roar has faded out.
+	if (target <= 0.0f && rocket_engine_volume < 0.003f && !silenced)
+		stopRocketSound();
+}
+
+void Game::stopRocketSound()
+{
+	if (rocket_engine_channel)
+		Audio::Stop(rocket_engine_channel);
+	rocket_engine_channel = 0;
+	rocket_engine_volume = 0.0f;
 }
 
 void Game::playSound(const char* name)
@@ -834,18 +973,18 @@ void Game::render(void)
 	glEnable(GL_DEPTH_TEST);
 	glDisable(GL_CULL_FACE);
 
+	// Theory 10: sky first (no depth), then the terrain, then the colony on top of it.
+	terrain.renderSky(camera);
+	terrain.renderTerrain(camera);
+
 	const long draw_calls_before_scene = Mesh::num_meshes_rendered;
 	colony_world.render(camera);
 #ifndef NDEBUG
 	if (!scene_stats_logged)
 	{
-		const AssetDefinition* terrain = asset_catalog.findAsset("terrain_tile");
 		std::cout << " + Static scene: " << colony_world.getInstanceCount() << " instances, "
 			<< colony_world.getStaticViewCount() << " asset/material groups ("
-			<< colony_world.getInstancedViewCount() << " instanced); terrain="
-			<< colony_world.getInstanceCountForAsset("terrain_tile") << " instances, "
-			<< (terrain && terrain->mesh ? terrain->mesh->getNumDrawCalls() : 0)
-			<< " mesh draw call(s); frame scene draw calls="
+			<< colony_world.getInstancedViewCount() << " instanced); frame scene draw calls="
 			<< (Mesh::num_meshes_rendered - draw_calls_before_scene) << std::endl;
 		scene_stats_logged = true;
 	}
@@ -893,7 +1032,16 @@ void Game::onKeyDown(SDL_KeyboardEvent event)
 				ui.rotateGhost();
 		}
 		break;
-	case SDLK_l: callRocketFromSelection(); break;   // P09: GDD shortcut, Landing Pad selected
+	case SDLK_l:   // P09: GDD shortcut, Landing Pad selected: opens the crew panel, then launches
+		if (ui.isCrewPanelOpen())
+			handleUiAction(UiAction::LaunchRocket);
+		else
+			openCrewPanelFromSelection();
+		break;
+	case SDLK_RETURN: case SDLK_KP_ENTER:
+		if (ui.isCrewPanelOpen())
+			handleUiAction(UiAction::LaunchRocket);
+		break;
 		// God Mode (presentation tool, every build): G toggles it; while on, building is free
 		// and instant, H adds colonists up to the victory population and V wins at once.
 	case SDLK_g: queueCommand(GameCommand::setGodMode(!simulation.hasGodMode())); break;

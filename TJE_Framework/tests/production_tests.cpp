@@ -1,6 +1,6 @@
 // P05 production loop (headless): building records, placement rules, inventory,
 // work-slot reservation/release, nearest-job selection, production from present
-// workers, atomic processing, capacity limits and the AssignJob order.
+// workers, atomic processing and capacity limits.
 // Scenarios are variations of data/arkfall/dev/production.json on the shipped map: since
 // P05B the domes (2 Storages, the Iron Processor) stand along a corridor behind an Exit Door.
 
@@ -302,40 +302,6 @@ TEST_CASE("production: two Miners competing for the last slot")
 	CHECK_EQ(simulation.countPresentWorkers(*firstOfType(simulation, BuildingType::IronMine)), 1);
 }
 
-TEST_CASE("production: repeated role changes always release the slot")
-{
-	ColonySimulation simulation;
-	if (!start(simulation, devScenario(), makeDefinitions()))
-		return;
-	run(simulation, 25.0f);
-	const ColonistRecord* miner = simulation.findColonist(1);
-	const BuildingRecord* mine = firstOfType(simulation, BuildingType::IronMine);
-	CHECK(miner->state == ColonistState::Working);
-	const int reserved = simulation.countReservedWorkers(*mine);
-
-	std::string reason;
-	CHECK(simulation.assignJob(1, Job::Engineer, reason));
-	CHECK(!miner->reservation.active());
-	CHECK(miner->state == ColonistState::Idle);
-	CHECK_EQ(simulation.countReservedWorkers(*mine), reserved - 1);
-	checkReservations(simulation);
-
-	for (int round = 0; round < 12; ++round)
-	{
-		const Job next = round % 2 == 0 ? Job::Miner : Job::Engineer;
-		CHECK(simulation.assignJob(1, next, reason));
-		// Some changes land mid-walk, some while working.
-		run(simulation, 0.4f + 1.7f * static_cast<float>(round % 3));
-		checkReservations(simulation);
-		if (next == Job::Engineer)
-			CHECK(!miner->reservation.active());
-	}
-	CHECK(simulation.assignJob(1, Job::Miner, reason));
-	run(simulation, 40.0f);
-	checkReservations(simulation);
-	CHECK(miner->state == ColonistState::Working);
-}
-
 TEST_CASE("production: processing runs while the inventory is exactly full")
 {
 	Json scenario = devScenario();
@@ -563,24 +529,6 @@ TEST_CASE("production: names come from the pool in ID order and must be enough")
 	CHECK(error.find("name pool") != std::string::npos);
 }
 
-TEST_CASE("production: AssignJob returns structured results")
-{
-	ColonySimulation simulation;
-	if (!start(simulation, devScenario(), makeDefinitions()))
-		return;
-	CommandResult result = simulation.apply(GameCommand::assignJob(42, Job::Miner));
-	CHECK(!result.accepted);
-	CHECK_EQ(result.code, std::string("unknown_colonist"));
-	result = simulation.apply(GameCommand::assignJob(1, Job::Miner));
-	CHECK(!result.accepted);
-	CHECK_EQ(result.code, std::string("same_job"));
-	result = simulation.apply(GameCommand::assignJob(8, Job::Miner));
-	CHECK(result.accepted);
-	CHECK_EQ(result.code, std::string("ok"));
-	CHECK(result.detail.find("Hugo Hale is now a Miner") != std::string::npos);
-	CHECK(simulation.findColonist(8)->job == Job::Miner);
-}
-
 TEST_CASE("production: same inputs give the same economy (deterministic replay)")
 {
 	ColonySimulation a, b;
@@ -588,11 +536,6 @@ TEST_CASE("production: same inputs give the same economy (deterministic replay)"
 		return;
 	for (int i = 0; i < 30 * 120; ++i)
 	{
-		if (i == 30 * 40)
-		{
-			a.apply(GameCommand::assignJob(3, Job::Farmer));
-			b.apply(GameCommand::assignJob(3, Job::Farmer));
-		}
 		a.tick(dt);
 		b.tick(dt);
 	}

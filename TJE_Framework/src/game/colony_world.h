@@ -2,9 +2,11 @@
 
 #include "asset_catalog.h"
 #include "base_layout.h"
+#include "colonist_animation.h"
 #include "colony_simulation.h"
 #include "game_definitions.h"
 #include "picking.h"
+#include "rocket_landing.h"
 #include "scene_parser.h"
 #include "surface_height_map.h"
 #include "framework/entities/entity.h"
@@ -105,12 +107,28 @@ public:
 	// when the grid revision changes and refreshes the route, selection and
 	// placement-ghost overlays. Building views come from the buildings.json visual
 	// composition (P05) and are posed once, when the building appears.
+	// `animation_dt` is the game time since the last call (real time x speed, 0 while
+	// paused): it drives the colonist walk and build animations (colonist_animation).
 	// Throws std::runtime_error if a role or building visual cannot be created.
-	void syncVisuals(const ColonySimulation& simulation, float interpolation_alpha);
+	void syncVisuals(const ColonySimulation& simulation, float interpolation_alpha, float animation_dt = 0.0f);
 	// Drops every simulation-driven view and overlay (restart).
 	void clearSimulationViews();
 	std::size_t getColonistViewCount() const { return colonist_views.size(); }
 	std::size_t getBuildingViewCount() const { return building_views.size(); }
+
+	// ---- Rocket landing (view only) ---------------------------------------------------
+	// Poses the Ark shuttle and its plume (rocket_landing::Flight::pose()); hidden when
+	// pose.visible is false. `animation_dt` (game time, 0 while paused) drives the flicker
+	// of the flames. Throws std::runtime_error if the rocket assets are not loaded.
+	void setRocket(const rocket_landing::Pose& pose, float animation_dt);
+	bool isRocketVisible() const { return rocket_view != invalid_dynamic_view; }
+	// Rocket asset ids (assets.json), loaded by Game with the referenced assets.
+	static constexpr const char* rocket_asset_id = "rocket";
+	static constexpr const char* rocket_flame_outer_asset_id = "rocket_flame_outer";
+	static constexpr const char* rocket_flame_inner_asset_id = "rocket_flame_inner";
+	static constexpr const char* rocket_material_id = "architecture";
+	// materials.json; views with this material are drawn last with additive blending.
+	static constexpr const char* rocket_flame_material_id = "rocket_flame";
 
 	// ---- Picking (P04) ------------------------------------------------------------
 	// Nearest colonist whose transformed picking bounds the ray hits; equal distances
@@ -140,6 +158,13 @@ public:
 	// `scale` multiplies the asset's own scale (building visuals).
 	bool setDynamicViewPose(DynamicViewId id, const Vector3& gameplay_position, float yaw_radians, float scale = 1.0f,
 		bool on_visual_surface = true);
+	// Same, on the visual surface and unscaled, with a local matrix applied to the model
+	// before the placement (an animated colonist piece rotated about its joint).
+	bool setDynamicViewLocalPose(DynamicViewId id, const Matrix44& local, const Vector3& gameplay_position,
+		float yaw_radians);
+	// Unscaled, at the exact gameplay position (not lifted to the visual surface), with a
+	// local matrix applied first (the rocket plume: stretched, spun and moved to a nozzle).
+	bool setDynamicViewMatrix(DynamicViewId id, const Matrix44& local, const Vector3& position, float yaw_radians);
 	bool destroyDynamicView(DynamicViewId id);
 	void clearDynamicViews();
 	bool hasDynamicView(DynamicViewId id) const { return dynamic_records.count(id) != 0; }
@@ -185,8 +210,13 @@ private:
 	};
 	struct ColonistView
 	{
-		DynamicViewId view = invalid_dynamic_view;
-		Job job = Job::Engineer;
+		DynamicViewId view = invalid_dynamic_view;   // body (or the whole suit): pose, selection
+		std::vector<DynamicViewId> limbs;            // leg L, leg R, arm L, arm R (animated roles)
+		const AssetDefinition* picking_asset = nullptr; // whole suit (role assetId): picking box
+		colonist_animation::State animation;
+		bool has_last_position = false;
+		Vector3 last_position;                       // visual position of the previous frame
+		float display_yaw = 0.0f;                    // smoothed facing
 	};
 	struct BuildingView
 	{
@@ -203,7 +233,12 @@ private:
 		bool debug_only = true;
 	};
 
-	void syncColonists(const ColonySimulation& simulation, float alpha);
+	void syncColonists(const ColonySimulation& simulation, float alpha, float animation_dt);
+	void destroyColonistView(const ColonistView& view);
+	void destroyRocketViews();
+	void setRocketFlames(bool lit);
+	bool poseDynamicView(DynamicViewId id, const Matrix44& local, const Vector3& gameplay_position, float yaw_radians,
+		float scale, bool on_visual_surface);
 	void syncBuildings(const ColonySimulation& simulation);
 	// Deposit rocks of the static scene are hidden while a completed mine covers them.
 	void syncDepositRocks(const ColonySimulation& simulation);
@@ -255,6 +290,9 @@ private:
 	DynamicViewId next_dynamic_id = 1;
 
 	std::map<ColonistId, ColonistView> colonist_views;
+	DynamicViewId rocket_view = invalid_dynamic_view;
+	std::vector<DynamicViewId> rocket_flames;   // per nozzle: outer plume, inner core
+	float rocket_flame_time = 0.0f;
 	std::map<BuildingId, BuildingView> building_views;
 	BuildingId selected_building = INVALID_BUILDING;
 	std::uint64_t overlay_revision = std::numeric_limits<std::uint64_t>::max();

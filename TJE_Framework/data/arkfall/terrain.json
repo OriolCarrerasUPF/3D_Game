@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "heightmap": "terrain/heightmap.png",
+  "sizeMetres": 1024.0,
+  "maxHeightMetres": 100.0,
+  "flatMarginMetres": 4.0,
+  "rampWidthMetres": 110.0,
+  "smoothingPasses": 2,
+  "colors": {
+    "plain": [ 0.91, 0.52, 0.39 ],
+    "slope": [ 0.55, 0.25, 0.17 ],
+    "peak": [ 0.42, 0.28, 0.21 ]
+  },
+  "noise": {
+    "texture": "terrain/ground_noise.png",
+    "tilesPerMetre": 0.0625,
+    "strength": 0.15
+  },
+  "sky": {
+    "faces": [
+      "terrain/sky_px.png",
+      "terrain/sky_nx.png",
+      "terrain/sky_py.png",
+      "terrain/sky_ny.png",
+      "terrain/sky_pz.png",
+      "terrain/sky_nz.png"
+    ],
+    "zenithColor": [ 0.46, 0.31, 0.25 ],
+    "sunDirection": [ -0.45, 0.82, 0.35 ]
+  },
+  "fog": {
+    "color": [ 0.80, 0.58, 0.44 ],
+    "startMetres": 160.0,
+    "endMetres": 480.0
+  }
+}

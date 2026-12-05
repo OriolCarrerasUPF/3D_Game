@@ -11,6 +11,7 @@
 #include "framework/includes.h"
 #include "framework/camera.h"
 #include "framework/utils.h"
+#include "framework/audio.h"
 #include "asset_catalog.h"
 #include "colony_simulation.h"
 #include "colony_ui.h"
@@ -18,7 +19,9 @@
 #include "fixed_step_clock.h"
 #include "game_definitions.h"
 #include "picking.h"
+#include "rocket_landing.h"
 #include "strategy_camera.h"
+#include "terrain_renderer.h"
 #include "tutorial.h"
 
 #include <memory>
@@ -53,6 +56,8 @@ public:
 	AssetCatalog asset_catalog;
 	GameDefinitions definitions;
 	ColonyWorld colony_world;
+	// Outdoor relief, ground colour, fog and skybox around the flat map (theory 10).
+	TerrainRenderer terrain;
 	// Fixed 1/30 s simulation steps; frame time clamped to 0.25 s, max 8 steps per frame.
 	FixedStepClock simulation_clock;
 	ColonySimulation simulation;
@@ -122,11 +127,27 @@ private:
 	void showLoading(const std::string& step);
 	// P09: the selected building when it is a completed Landing Pad (popup button, L key).
 	const BuildingRecord* selectedLandingPad() const;
-	void callRocketFromSelection();
+	// Call rocket button / L: checks the pad and opens the crew panel (a call the simulation
+	// would refuse is sent at once so the reason is shown). L with the panel open launches.
+	void openCrewPanelFromSelection();
+	// Crew panel Launch: sends the shuttle with the chosen roles (closes the panel).
+	void callRocketFromSelection(const RocketCrew& crew);
+	// Rocket landing: advances the shuttle on game time; on touchdown the CallRocket
+	// command is queued (the colonists arrive then), on lift-off the engines roar again.
+	void updateRocketFlight(float game_dt);
+	// Engine roar of the shuttle: a looping sound whose volume follows the height and the
+	// thrust (faint high up, loud on the deck, fading as the engines wind down) and whose
+	// pitch follows the thrust. Silent while the game is paused or behind a menu.
+	void updateRocketSound(float real_dt, bool silenced);
+	void stopRocketSound();
 	HudInfo makeHudInfo() const;
 	void updateTutorial(float real_dt);
 
 	std::vector<GameCommand> command_queue;
+	rocket_landing::Flight rocket_flight;   // the shuttle on its way to / from a Landing Pad
+	RocketCrew rocket_crew;                 // roles of the batch the shuttle brings (sent on touchdown)
+	HCHANNEL rocket_engine_channel = 0;     // looping engine sound (0 = not playing)
+	float rocket_engine_volume = 0.0f;      // smoothed volume of that channel
 	// P10: the scenario as loaded at startup, used again by Restart and Main menu.
 	ScenarioDefinition start_scenario;
 	int speed_level = 1;          // 0 = paused, 1..3 = game speed

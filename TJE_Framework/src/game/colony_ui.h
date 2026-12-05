@@ -47,14 +47,14 @@ enum class UiAction : std::uint8_t
 	ToggleBuildMode,
 	ToggleOverlay,
 	CloseSelection,
-	AssignEngineer,   // P05 colonist popup: role buttons (Game queues GameCommand::assignJob)
-	AssignMiner,
-	AssignFarmer,
 	SelectOccupant,   // P05B dome popup: a row of the occupant list (getClickedOccupant)
 	SelectBuildTab,   // P07 build panel: ColonyUI already switched the tab
 	SelectBuildItem,  // P07 build panel: ColonyUI already selected the item
 	ToggleBuilding,   // P08 building popup: switch the selected building on/off (Game queues SetBuildingEnabled)
-	CallRocket,       // P09 Landing Pad popup: call the rocket (Game queues GameCommand::callRocket)
+	CallRocket,       // P09 Landing Pad popup: Game opens the crew panel (openCrewPanel)
+	AdjustCrew,       // crew panel -/+: ColonyUI already changed getRocketCrew()
+	LaunchRocket,     // crew panel Launch: Game sends the shuttle with getRocketCrew()
+	CancelCrew,       // crew panel Cancel: ColonyUI already closed the panel
 	// P10 screens and menus. ColonyUI already switched its screen for StartGame, ShowHelp,
 	// CloseHelp and ResumeGame; Game restarts the simulation for RestartGame / OpenMainMenu
 	// and quits for QuitGame.
@@ -105,7 +105,6 @@ struct UiPointerResult
 enum class UiButton : std::uint8_t
 {
 	Pause, SlowDown, SpeedUp, Build, Overlay, ClosePopup,
-	JobEngineer, JobMiner, JobFarmer,   // colonist popup only
 	ToggleBuilding,                     // P08 building popup, only for buildings with an operating cost
 	CallRocket,                         // P09 building popup, only for a completed Landing Pad
 	MenuStart, MenuTutorial, MenuHelp, MenuQuit,   // P10 title screen (+ Tutorial)
@@ -113,6 +112,8 @@ enum class UiButton : std::uint8_t
 	HelpBack,                           // P10 help screen
 	OutcomeRestart, OutcomeMenu,        // P10 outcome panel (victory / defeat)
 	TutorialNext, TutorialEnd,          // tutorial panel (left, under the objectives)
+	CrewEngineerLess, CrewEngineerMore, CrewMinerLess, CrewMinerMore, CrewFarmerLess, CrewFarmerMore,   // crew panel rows
+	CrewLaunch, CrewCancel,             // crew panel bottom
 	Count, None
 };
 
@@ -167,6 +168,20 @@ public:
 	// can succeed (power, passengers, Exit Door) is the simulation's answer to the command.
 	void setRocketCallAvailable(bool available) { rocket_call = available; }
 	bool isRocketCallAvailable() const { return rocket_call && selected_building != INVALID_BUILDING; }
+	// Crew panel: Call rocket opens it (Game checks the pad first). The player chooses the
+	// roles of the `batch` arrivals; each -/+ changes only its own role (0..batch) and the
+	// player must make them add up to `batch` (Game refuses Launch otherwise). The last
+	// crew is remembered (fitted to a smaller last batch); the first is RocketCrew::balanced.
+	void openCrewPanel(int batch);
+	int getCrewBatch() const { return crew_batch; }
+	bool isCrewComplete() const { return crew.total() == crew_batch; }
+	void closeCrewPanel() { crew_panel = false; }
+	bool isCrewPanelOpen() const { return crew_panel && screen == UiScreen::Playing && !pause_menu; }
+	const RocketCrew& getRocketCrew() const { return crew; }
+	const UiRect& getCrewPanelRect() const { return crew_panel_rect; }
+	// The role and direction of a crew -/+ button (false for other buttons).
+	static bool crewButtonJob(UiButton button, Job& job, bool& more);
+	static UiButton crewButton(Job job, bool more);
 	ColonistId getSelectedColonist() const { return selected_colonist; }
 	BuildingId getSelectedBuilding() const { return selected_building; }
 
@@ -205,7 +220,7 @@ public:
 	// Escape / right click: closes the innermost open thing: the help screen (back to where
 	// it was opened), the pause menu, build mode, then the popup. Nothing is returned when
 	// nothing was open; Game then opens the pause menu for Escape (P10), never for a right click.
-	enum class CancelResult : std::uint8_t { Nothing, BuildMode, Selection, Help, PauseMenu };
+	enum class CancelResult : std::uint8_t { Nothing, BuildMode, Selection, Help, PauseMenu, CrewPanel };
 	CancelResult cancel();
 
 	// ---- P10 screens and menus -------------------------------------------------------
@@ -254,10 +269,6 @@ public:
 
 	static const char* buttonLabel(UiButton button);
 	static UiAction actionFor(UiButton button);
-	// Role button for a job / role ordered by an action (false for other actions).
-	static UiButton jobButton(Job job);
-	static bool jobForAction(UiAction action, Job& out_job);
-
 	// Display names shared by the HUD (kept here so they are testable).
 	static const char* jobName(Job job);
 	static const char* stateName(ColonistState state);
@@ -270,6 +281,7 @@ private:
 	enum class Capture : std::uint8_t { None, Button, OccupantRow, BuildTab, BuildItem, Panel, World };
 
 	UiButton buttonAt(float x, float y) const;
+	bool isOverCrewPanel(float x, float y) const { return isCrewPanelOpen() && crew_panel_rect.contains(x, y); }
 	int occupantRowAt(float x, float y) const;
 	int buildTabAt(float x, float y) const;
 	int buildItemAt(float x, float y) const;   // menu index
@@ -293,6 +305,10 @@ private:
 	bool build_mode = false;
 	bool building_toggle = false;
 	bool rocket_call = false;
+	bool crew_panel = false;
+	RocketCrew crew;
+	int crew_batch = 0;
+	UiRect crew_panel_rect;
 	UiScreen screen = UiScreen::Playing;   // Game shows the title at start; tests start playing
 	UiScreen help_return = UiScreen::Title;
 	bool pause_menu = false;

@@ -234,7 +234,7 @@ TEST_CASE("outcome: one call lands exactly one batch around the Landing Pad")
 	CHECK_EQ(simulation.getArkPassengers(), 74);
 }
 
-TEST_CASE("outcome: arrivals join the colony and can change role in the popup")
+TEST_CASE("outcome: arrivals join the colony")
 {
 	ColonySimulation simulation;
 	if (!start(simulation, arrivalsDoc()))
@@ -247,10 +247,6 @@ TEST_CASE("outcome: arrivals join the colony and can change role in the popup")
 	std::vector<Cell> spawn;
 	for (ColonistId id : result.colonists)
 		spawn.push_back(simulation.findColonist(id)->last_cell);
-
-	// Role reassignment is the existing colonist-popup command (plan P09 item 5).
-	CHECK(simulation.apply(GameCommand::assignJob(result.colonists[0], Job::Miner)).accepted);
-	CHECK(simulation.findColonist(result.colonists[0])->job == Job::Miner);
 
 	run(simulation, 60.0f);
 	int moved = 0, indoors = 0;
@@ -570,4 +566,115 @@ TEST_CASE("ui: the Call rocket button is offered only on a completed Landing Pad
 	ui.setRocketCallAvailable(true);
 	ui.select(3);
 	CHECK(!ui.isButtonVisible(UiButton::CallRocket));
+}
+
+TEST_CASE("crew: each role changes on its own")
+{
+	RocketCrew crew = RocketCrew::balanced(10);
+	CHECK(crew == (RocketCrew{ { 4, 3, 3 } }));
+	// + and - touch only their own role: the total follows.
+	CHECK(crew.add(Job::Farmer, 10));
+	CHECK(crew == (RocketCrew{ { 4, 3, 4 } }));
+	CHECK_EQ(crew.total(), 11);
+	CHECK(crew.remove(Job::Engineer));
+	CHECK(crew.remove(Job::Engineer));
+	CHECK(crew == (RocketCrew{ { 2, 3, 4 } }));
+	CHECK_EQ(crew.total(), 9);
+	// Limits: 0 and the batch size.
+	for (int i = 0; i < 20; ++i)
+		crew.add(Job::Miner, 10);
+	CHECK_EQ(crew.count(Job::Miner), 10);
+	CHECK(!crew.add(Job::Miner, 10));
+	crew = RocketCrew();
+	CHECK(!crew.remove(Job::Farmer));
+	// A smaller last batch keeps the choice as far as it fits.
+	crew = RocketCrew{ { 6, 2, 2 } };
+	crew.fitTo(4);
+	CHECK(crew == (RocketCrew{ { 2, 1, 1 } }));
+}
+
+TEST_CASE("outcome: the rocket brings the chosen roles")
+{
+	ColonySimulation simulation;
+	if (!start(simulation, arrivalsDoc()))
+		return;
+	simulation.tick(dt);
+	const CommandResult result = simulation.apply(GameCommand::callRocket(padId(simulation), RocketCrew{ { 2, 5, 3 } }));
+	CHECK(result.accepted);
+	CHECK_EQ(result.colonists.size(), static_cast<std::size_t>(10));
+	int counts[3] = { 0, 0, 0 };
+	for (ColonistId id : result.colonists)
+		++counts[static_cast<int>(simulation.findColonist(id)->job)];
+	CHECK_EQ(counts[0], 2);
+	CHECK_EQ(counts[1], 5);
+	CHECK_EQ(counts[2], 3);
+	CHECK(result.detail.find("2 Engineers, 5 Miners, 3 Farmers arrived") != std::string::npos);
+	CHECK_EQ(simulation.getArkPassengers(), 74);
+
+	// A crew of the wrong size is fitted to the batch (always the batch size).
+	const CommandResult second = simulation.apply(GameCommand::callRocket(padId(simulation), RocketCrew{ { 0, 0, 30 } }));
+	CHECK(second.accepted);
+	CHECK_EQ(second.colonists.size(), static_cast<std::size_t>(10));
+	for (ColonistId id : second.colonists)
+		CHECK(simulation.findColonist(id)->job == Job::Farmer);
+}
+
+TEST_CASE("ui: the crew panel adjusts the roles, launches and closes")
+{
+	ColonyUI ui;
+	ui.layout(1280.0f, 720.0f);
+	ui.selectBuilding(7);
+	ui.setRocketCallAvailable(true);
+	CHECK(!ui.isCrewPanelOpen());
+	CHECK(!ui.isButtonVisible(UiButton::CrewLaunch));
+	ui.openCrewPanel(10);
+	CHECK(ui.isCrewPanelOpen());
+	CHECK(ui.getRocketCrew() == RocketCrew::balanced(10));
+	const UiRect& panel = ui.getCrewPanelRect();
+	for (int i = static_cast<int>(UiButton::CrewEngineerLess); i <= static_cast<int>(UiButton::CrewCancel); ++i)
+	{
+		const UiButton button = static_cast<UiButton>(i);
+		CHECK(ui.isButtonVisible(button));
+		const UiRect& r = ui.getButtonRect(button);
+		CHECK(r.x >= panel.x && r.y >= panel.y && r.x + r.w <= panel.x + panel.w && r.y + r.h <= panel.y + panel.h);
+	}
+	auto click = [&ui](UiButton button) {
+		const UiRect r = ui.getButtonRect(button);
+		const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+		ui.handlePointer(PointerEvent{ PointerType::Down, PointerButton::Left, cx, cy });
+		return ui.handlePointer(PointerEvent{ PointerType::Up, PointerButton::Left, cx, cy });
+	};
+	CHECK_EQ(ui.getCrewBatch(), 10);
+	CHECK(ui.isCrewComplete());
+	// Each button changes only its own role; the player has to reach the total.
+	CHECK(click(UiButton::CrewMinerMore).action == UiAction::AdjustCrew);
+	CHECK(ui.getRocketCrew() == (RocketCrew{ { 4, 4, 3 } }));
+	CHECK(!ui.isCrewComplete());
+	CHECK(click(UiButton::CrewEngineerLess).action == UiAction::AdjustCrew);
+	CHECK(click(UiButton::CrewEngineerLess).action == UiAction::AdjustCrew);
+	CHECK(ui.getRocketCrew() == (RocketCrew{ { 2, 4, 3 } }));
+	CHECK(!ui.isCrewComplete());
+	click(UiButton::CrewFarmerMore);
+	CHECK(ui.getRocketCrew() == (RocketCrew{ { 2, 4, 4 } }));
+	CHECK(ui.isCrewComplete());
+	CHECK(click(UiButton::CrewLaunch).action == UiAction::LaunchRocket);
+	CHECK(ui.isCrewPanelOpen());   // Game closes it when it sends the shuttle
+	ui.closeCrewPanel();
+
+	// The choice is remembered; Cancel and Escape close the panel.
+	ui.openCrewPanel(10);
+	CHECK(ui.getRocketCrew() == (RocketCrew{ { 2, 4, 4 } }));
+	CHECK(click(UiButton::CrewCancel).action == UiAction::CancelCrew);
+	CHECK(!ui.isCrewPanelOpen());
+	ui.openCrewPanel(10);
+	CHECK(ui.cancel() == ColonyUI::CancelResult::CrewPanel);
+	CHECK(!ui.isCrewPanelOpen());
+	CHECK_EQ(ui.getSelectedBuilding(), 7u);   // the popup stays
+	// The last batch is smaller: the crew shrinks to it.
+	ui.openCrewPanel(4);
+	CHECK_EQ(ui.getRocketCrew().total(), 4);
+	// Restart forgets it.
+	ui.resetForRestart();
+	CHECK(!ui.isCrewPanelOpen());
+	CHECK_EQ(ui.getRocketCrew().total(), 0);
 }

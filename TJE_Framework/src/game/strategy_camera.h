@@ -15,7 +15,7 @@ struct StrategyCameraSettings
 {
 	float min_distance = 8.0f;
 	float max_distance = 110.0f;
-	float min_pitch_degrees = 25.0f;
+	float min_pitch_degrees = 12.0f;   // low enough to see the horizon and the sky
 	float max_pitch_degrees = 80.0f;
 	float default_pitch_degrees = 50.0f;
 	float vertical_fov_degrees = 48.0f;

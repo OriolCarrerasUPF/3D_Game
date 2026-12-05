@@ -31,6 +31,14 @@ namespace
 		const ColonistCatalogLoadResult colonists = definitions.colonists.load("data/arkfall/colonists.json");
 		if (!colonists)
 			test::fail(__FILE__, __LINE__, colonists.error->describe());
+		// The mechanics below are checked at the C8 rates (P06), independent of the balance
+		// tuning in the shipped colonists.json (P08 doubled the drains, see the test below).
+		NeedRules needs = definitions.colonists.getNeedRules();
+		needs.hunger_drain = 0.10f;
+		needs.thirst_drain = 0.12f;
+		needs.oxygen_drain = 0.10f;
+		needs.water_per_thirst_point = 0.01f;   // 20 Thirst/s * 0.01 = 0.2 water/s per drinker
+		definitions.colonists.setNeedRules(needs);
 		const BuildingCatalogLoadResult buildings = buildings_override
 			? definitions.buildings.parse(*buildings_override, "buildings.json")
 			: definitions.buildings.load("data/arkfall/buildings.json");
@@ -110,15 +118,21 @@ namespace
 	}
 }
 
-TEST_CASE("survival: shipped need rules are the C8 values")
+TEST_CASE("survival: shipped need rules are the P08 balance")
 {
-	const GameDefinitions definitions = makeDefinitions();
-	const NeedRules& rules = definitions.colonists.getNeedRules();
+	ColonistCatalog catalog;
+	const ColonistCatalogLoadResult loaded = catalog.load("data/arkfall/colonists.json");
+	if (!loaded)
+	{
+		test::fail(__FILE__, __LINE__, loaded.error->describe());
+		return;
+	}
+	const NeedRules& rules = catalog.getNeedRules();
 	CHECK_NEAR(rules.refill_threshold, 20.0, 1e-6);
-	CHECK_NEAR(rules.hunger_drain, 0.10, 1e-6);
-	CHECK_NEAR(rules.thirst_drain, 0.12, 1e-6);
-	CHECK_NEAR(rules.oxygen_drain, 0.10, 1e-6);
-	CHECK_NEAR(rules.drink_per_second * rules.water_per_thirst_point, 0.2, 1e-6); // 0.2 water/s per drinker
+	CHECK_NEAR(rules.hunger_drain, 0.20, 1e-6);
+	CHECK_NEAR(rules.thirst_drain, 0.30, 1e-6);
+	CHECK_NEAR(rules.oxygen_drain, 0.20, 1e-6);
+	CHECK_NEAR(rules.drink_per_second * rules.water_per_thirst_point, 0.4, 1e-6); // 0.4 water/s per drinker
 	CHECK_NEAR(rules.eat_seconds, 3.0, 1e-6);
 	CHECK_EQ(rules.vegetables_per_meal, 1);
 }
@@ -500,7 +514,8 @@ TEST_CASE("survival: no Farmer means no vegetables; a Farmer grows them")
 	no_plan.colonists.setWorkRules(WorkRules());
 	if (!start(farm, scenario, no_plan))
 		return;
-	run(farm, 60.0f);
+	// P08: one vegetable every 20 s per present Farmer (it was 10 s), so give it longer.
+	run(farm, 100.0f);
 	const BuildingRecord* greenhouse = firstOfType(farm, BuildingType::Greenhouse);
 	CHECK(greenhouse->cycles_completed >= 3);
 	CHECK_EQ(farm.getInventory().get(ResourceType::Vegetables), 5 + greenhouse->cycles_completed);

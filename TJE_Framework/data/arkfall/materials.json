@@ -7,6 +7,7 @@
     { "id": "crew_miner", "tint": [1.0, 1.0, 1.0, 1.0] },
     { "id": "crew_farmer", "tint": [1.0, 1.0, 1.0, 1.0] },
     { "id": "architecture", "tint": [0.96, 0.98, 1.0, 1.0] },
+    { "id": "rocket_flame", "tint": [1.0, 1.0, 1.0, 0.75] },
     { "id": "machinery", "tint": [1.0, 0.92, 0.82, 1.0] },
     { "id": "interior", "tint": [0.84, 0.88, 0.94, 1.0] },
     { "id": "storage", "tint": [0.95, 0.96, 1.0, 1.0] },

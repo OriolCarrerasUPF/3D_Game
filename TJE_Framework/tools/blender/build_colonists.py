@@ -17,10 +17,18 @@ the hazard-orange band across the chest (like the band on every wall), a big hel
 a dark visor, an oxygen pack with two tanks in the Oxygenator colour, and a status light.
 Each role has its colour on the shoulders, the helmet ring and the pack lid (seen from
 the top-down camera), and its own gear:
-  * colonist_engineer: orange; tool belt with pouches and a wrench on the hip;
+  * colonist_engineer: orange; tool belt with pouches and a wrench in the right hand;
   * colonist_miner: yellow; helmet lamp and a rock drill held at the side;
   * colonist_farmer: green; satchel with a sprout and a seed canister.
 colonist (no role colour) is the generic suit used for previews and size checks.
+
+Animated parts (theory 18, "submesh animation"): every role is also exported in five
+pieces, <name>_body, <name>_leg_l, <name>_leg_r, <name>_arm_l and <name>_arm_r ("r" is
++X, the right of this script). The pieces keep the coordinates of the whole model (pivot
+between the feet), so drawn without rotation they rebuild it exactly; the game rotates
+each one about its joint (HIP_JOINT / SHOULDER_JOINT, mirrored in
+src/game/colonist_animation.h). The engineer carries the wrench in the right glove and the
+miner the drill, so tools swing with the arm.
 """
 
 import math
@@ -74,9 +82,22 @@ def game_matrix(x, y, z, yaw_deg=0.0, scale=1.0):
     return Matrix.Translation((x, y, z)) @ rot @ Matrix.Scale(scale, 4)
 
 
+PARTS = ("body", "leg_l", "leg_r", "arm_l", "arm_r")
+# Joints in game coordinates (x of the +X side; the other side is mirrored).
+HIP_JOINT = (0.16, 0.62, 0.0)
+SHOULDER_JOINT = (0.45, 1.10, 0.0)
+
+
 class Builder:
+    """Collects geometry per animated part; `part` selects where the next pieces go."""
+
     def __init__(self):
-        self.bm = bmesh.new()
+        self.bms = {p: bmesh.new() for p in PARTS}
+        self.part = "body"
+
+    @property
+    def bm(self):
+        return self.bms[self.part]
 
     def _finish(self, faces, mat):
         for f in faces:
@@ -135,16 +156,33 @@ class Builder:
             faces.append(self.bm.faces.new(rings[-1]))
         self._finish(faces, mat)
 
-    def to_object(self, name, collection):
-        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+    @staticmethod
+    def _object(name, bm, collection):
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         mesh = bpy.data.meshes.new(name)
-        self.bm.to_mesh(mesh)
-        self.bm.free()
+        bm.to_mesh(mesh)
         mesh.uv_layers.new(name="UVMap")
         for mat_name, _ in PALETTE:
             mesh.materials.append(MATERIALS[mat_name])
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
+        return obj
+
+    def to_object(self, name, collection):
+        """The whole colonist (all parts in one mesh) plus one object per part.
+
+        Returns the whole object; the parts are appended to PART_OBJECTS."""
+        whole = bmesh.new()
+        for part in PARTS:
+            tmp = bpy.data.meshes.new("tmp")
+            self.bms[part].to_mesh(tmp)
+            whole.from_mesh(tmp)
+            bpy.data.meshes.remove(tmp)
+        obj = self._object(name, whole, collection)
+        whole.free()
+        for part in PARTS:
+            PART_OBJECTS.append(self._object(name + "_" + part, self.bms[part], collection))
+            self.bms[part].free()
         return obj
 
 
@@ -170,12 +208,14 @@ def suit(b, role):
     """The shared space suit; `role` is the colour name of the role (or "trim")."""
     # Boots and legs.
     for sx in (-1.0, 1.0):
+        b.part = "leg_r" if sx > 0 else "leg_l"
         x = sx * 0.16
         b.box(x - 0.12, x + 0.12, 0.0, 0.07, -0.15, 0.22, "dark")
         b.box(x - 0.115, x + 0.115, 0.07, 0.18, -0.13, 0.17, "dark")
         b.box(x - 0.115, x + 0.115, 0.18, 0.62, -0.11, 0.11, "hull")
         b.box(x - 0.12, x + 0.12, 0.34, 0.44, -0.08, 0.125, "trim")        # knee pad
     # Hips and belt.
+    b.part = "body"
     b.box(-0.30, 0.30, 0.56, 0.72, -0.15, 0.15, "hull")
     b.box(-0.31, 0.31, 0.60, 0.68, -0.16, 0.16, "dark")
     b.box(-0.07, 0.07, 0.605, 0.675, 0.16, 0.18, "accent")                # buckle
@@ -188,11 +228,13 @@ def suit(b, role):
     # Shoulders (role colour, seen from above), arms and gloves.
     b.mirror_box(0.30, 0.52, 1.04, 1.20, -0.15, 0.15, role)
     for sx in (-1.0, 1.0):
+        b.part = "arm_r" if sx > 0 else "arm_l"
         x0, x1 = (0.36, HALF_W) if sx > 0 else (-HALF_W, -0.36)
         b.box(x0, x1, 0.70, 1.06, -0.10, 0.10, "hull")
         b.box(x0, x1, 0.82, 0.88, -0.105, 0.105, "trim")                  # elbow ring
         b.box(x0 + 0.01, x1 - 0.01, 0.56, 0.70, -0.09, 0.09, "dark")      # glove
     # Neck ring and the helmet (squashed front to back so the visor stays at FRONT).
+    b.part = "body"
     b.revolve([(0.22, 1.16), (0.22, 1.21)], "trim", seg=12)
     steps = 8
     profile = []
@@ -231,12 +273,20 @@ def build_colonist(collection):
 def build_engineer(collection):
     b = Builder()
     suit(b, "engineer")
-    # Tool belt: pouches on both hips and a wrench on the right.
+    # Tool belt: pouches on both hips.
     for x in (-0.24, 0.24):
         b.box(x - 0.07, x + 0.07, 0.50, 0.66, 0.10, 0.20, "dark")
         b.box(x - 0.075, x + 0.075, 0.62, 0.67, 0.095, 0.205, "engineer")
-    b.box(0.31, 0.35, 0.40, 0.66, -0.03, 0.03, "trim")
-    b.box(0.29, 0.37, 0.36, 0.42, -0.05, 0.05, "trim")
+    # A big wrench held in the right glove, pointing forward with the open jaw up: it
+    # swings with the arm when the engineer builds (the hammering animation).
+    b.part = "arm_r"
+    # Kept inside FRONT so the whole model keeps the catalog's picking box.
+    b.box(0.435, 0.475, 0.605, 0.645, 0.03, 0.22, "trim")                # handle
+    b.box(0.425, 0.485, 0.59, 0.66, 0.06, 0.11, "engineer")              # grip band
+    b.box(0.42, 0.49, 0.58, 0.68, 0.20, 0.29, "trim")                     # head
+    b.box(0.42, 0.49, 0.68, 0.76, 0.20, 0.22, "trim")                     # jaw (back)
+    b.box(0.42, 0.49, 0.68, 0.76, 0.27, 0.29, "trim")                     # jaw (front)
+    b.part = "body"
     return b.to_object("colonist_engineer", collection)
 
 
@@ -246,12 +296,14 @@ def build_miner(collection):
     # Helmet lamp above the visor.
     b.box(-0.09, 0.09, HELMET_Y + 0.15, HELMET_Y + 0.24, 0.20, FRONT - 0.02, "dark")
     b.box(-0.065, 0.065, HELMET_Y + 0.165, HELMET_Y + 0.225, FRONT - 0.02, FRONT, "miner")
-    # Rock drill held at the right side, bit pointing down.
+    # Rock drill held at the right side, bit pointing down (it swings with the arm).
+    b.part = "arm_r"
     b.box(0.40, 0.52, 0.62, 0.86, 0.10, 0.22, "dark")
     b.box(0.405, 0.515, 0.70, 0.76, 0.095, 0.225, "miner")
     b.cylinder("y", 0.46, 0.16, 0.36, 0.62, 0.035, "trim", seg=6)
     b.revolve([(0.035, 0.36), (0.0, 0.26)], "trim", cx=0.46, cz=0.16, seg=6)
     # A rock sample in a belt pouch.
+    b.part = "body"
     b.box(-0.31, -0.17, 0.48, 0.64, 0.10, 0.20, "dark")
     b.box(-0.27, -0.21, 0.64, 0.69, 0.13, 0.17, "rock")
     return b.to_object("colonist_miner", collection)
@@ -283,11 +335,17 @@ preview_col = bpy.data.collections.new("Preview_lineup")
 scene.collection.children.link(export_col)
 scene.collection.children.link(preview_col)
 
+PART_OBJECTS = []
 colonists = [build_colonist(export_col), build_engineer(export_col), build_miner(export_col), build_farmer(export_col)]
+# The generic suit is only for previews and size checks: its parts are not exported.
+for obj in [o for o in PART_OBJECTS if o.name.startswith("colonist_body") or o.name.startswith("colonist_leg")
+            or o.name.startswith("colonist_arm")]:
+    PART_OBJECTS.remove(obj)
+    bpy.data.objects.remove(obj)
 
 os.makedirs(MODELS_DIR, exist_ok=True)
 report = {}
-for obj in colonists:
+for obj in colonists + PART_OBJECTS:
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj

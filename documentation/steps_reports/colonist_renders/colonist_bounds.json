@@ -1,0 +1,249 @@
+{
+ "colonist": {
+  "bounds_min": [
+   -0.548,
+   0.0,
+   -0.45
+  ],
+  "bounds_max": [
+   0.548,
+   1.8,
+   0.295
+  ],
+  "triangles": 798
+ },
+ "colonist_engineer": {
+  "bounds_min": [
+   -0.548,
+   0.0,
+   -0.45
+  ],
+  "bounds_max": [
+   0.548,
+   1.8,
+   0.295
+  ],
+  "triangles": 906
+ },
+ "colonist_miner": {
+  "bounds_min": [
+   -0.548,
+   0.0,
+   -0.45
+  ],
+  "bounds_max": [
+   0.548,
+   1.8,
+   0.295
+  ],
+  "triangles": 900
+ },
+ "colonist_farmer": {
+  "bounds_min": [
+   -0.548,
+   0.0,
+   -0.45
+  ],
+  "bounds_max": [
+   0.548,
+   1.8,
+   0.295
+  ],
+  "triangles": 934
+ },
+ "colonist_engineer_body": {
+  "bounds_min": [
+   -0.52,
+   0.5,
+   -0.45
+  ],
+  "bounds_max": [
+   0.52,
+   1.8,
+   0.295
+  ],
+  "triangles": 678
+ },
+ "colonist_engineer_leg_l": {
+  "bounds_min": [
+   -0.28,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   -0.04,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_engineer_leg_r": {
+  "bounds_min": [
+   0.04,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   0.28,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_engineer_arm_l": {
+  "bounds_min": [
+   -0.548,
+   0.56,
+   -0.105
+  ],
+  "bounds_max": [
+   -0.36,
+   1.06,
+   0.105
+  ],
+  "triangles": 36
+ },
+ "colonist_engineer_arm_r": {
+  "bounds_min": [
+   0.36,
+   0.56,
+   -0.105
+  ],
+  "bounds_max": [
+   0.548,
+   1.06,
+   0.29
+  ],
+  "triangles": 96
+ },
+ "colonist_miner_body": {
+  "bounds_min": [
+   -0.52,
+   0.48,
+   -0.45
+  ],
+  "bounds_max": [
+   0.52,
+   1.8,
+   0.295
+  ],
+  "triangles": 678
+ },
+ "colonist_miner_leg_l": {
+  "bounds_min": [
+   -0.28,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   -0.04,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_miner_leg_r": {
+  "bounds_min": [
+   0.04,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   0.28,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_miner_arm_l": {
+  "bounds_min": [
+   -0.548,
+   0.56,
+   -0.105
+  ],
+  "bounds_max": [
+   -0.36,
+   1.06,
+   0.105
+  ],
+  "triangles": 36
+ },
+ "colonist_miner_arm_r": {
+  "bounds_min": [
+   0.36,
+   0.26,
+   -0.105
+  ],
+  "bounds_max": [
+   0.548,
+   1.06,
+   0.225
+  ],
+  "triangles": 90
+ },
+ "colonist_farmer_body": {
+  "bounds_min": [
+   -0.52,
+   0.42,
+   -0.45
+  ],
+  "bounds_max": [
+   0.52,
+   1.8,
+   0.295
+  ],
+  "triangles": 766
+ },
+ "colonist_farmer_leg_l": {
+  "bounds_min": [
+   -0.28,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   -0.04,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_farmer_leg_r": {
+  "bounds_min": [
+   0.04,
+   0.0,
+   -0.15
+  ],
+  "bounds_max": [
+   0.28,
+   0.62,
+   0.22
+  ],
+  "triangles": 48
+ },
+ "colonist_farmer_arm_l": {
+  "bounds_min": [
+   -0.548,
+   0.56,
+   -0.105
+  ],
+  "bounds_max": [
+   -0.36,
+   1.06,
+   0.105
+  ],
+  "triangles": 36
+ },
+ "colonist_farmer_arm_r": {
+  "bounds_min": [
+   0.36,
+   0.56,
+   -0.105
+  ],
+  "bounds_max": [
+   0.548,
+   1.06,
+   0.105
+  ],
+  "triangles": 36
+ }
+}

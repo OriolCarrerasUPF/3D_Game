@@ -284,14 +284,14 @@ bool ColonyWorld::buildStaticViews(const SceneLoadResult& scene, DataLoadError& 
 
 // ---------------------------------------------------------------------------- simulation views
 
-void ColonyWorld::syncVisuals(const ColonySimulation& simulation, float alpha)
+void ColonyWorld::syncVisuals(const ColonySimulation& simulation, float alpha, float animation_dt)
 {
 	alpha = std::clamp(alpha, 0.0f, 1.0f);
 	syncBuildings(simulation);
 	syncDepositRocks(simulation);
 	if (corridor_revision != simulation.getGrid().getRevision())
 		syncCorridorPieces(simulation);
-	syncColonists(simulation, alpha);
+	syncColonists(simulation, alpha, std::max(animation_dt, 0.0f));
 	const NavigationGrid& grid = simulation.getGrid();
 	if (overlay_revision != grid.getRevision())
 		rebuildNavigationOverlay(grid);
@@ -302,17 +302,24 @@ void ColonyWorld::syncVisuals(const ColonySimulation& simulation, float alpha)
 	updateGhostOverlay(simulation);
 }
 
-void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha)
+void ColonyWorld::destroyColonistView(const ColonistView& view)
+{
+	destroyDynamicView(view.view);
+	for (DynamicViewId limb : view.limbs)
+		destroyDynamicView(limb);
+}
+
+void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha, float animation_dt)
 {
 	// Remove views of colonists that no longer exist (later: dead colonists, restart).
 	for (auto it = colonist_views.begin(); it != colonist_views.end();)
 	{
 		const ColonistRecord* colonist = simulation.findColonist(it->first);
 		// P05B: a colonist inside a dome is hidden (no view, not pickable).
-		if (!colonist || colonist->state == ColonistState::Dead || colonist->job != it->second.job ||
+		if (!colonist || colonist->state == ColonistState::Dead ||
 			colonist->current_dome != INVALID_BUILDING)
 		{
-			destroyDynamicView(it->second.view);
+			destroyColonistView(it->second);
 			it = colonist_views.erase(it);
 		}
 		else
@@ -328,16 +335,34 @@ void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha)
 		auto it = colonist_views.find(colonist.id);
 		if (it == colonist_views.end())
 		{
-			// New colonist (or new role tint after a job change): create its view.
+			// New colonist: create its view.
 			const ColonistRoleDefinition* role = definitions->colonists.findRole(colonist.job);
 			if (!role)
 				throw std::runtime_error("colonist " + std::to_string(colonist.id) + " has no role visual");
 			DataLoadError error;
-			const DynamicViewId view = createDynamicView(role->asset_id, role->material_id, error);
-			if (view == invalid_dynamic_view)
+			ColonistView created;
+			created.picking_asset = assets->findAsset(role->asset_id);
+			created.display_yaw = colonist.yaw;
+			// Animated roles are drawn in pieces (theory 18, submesh animation); otherwise
+			// the whole suit is one static view.
+			created.view = createDynamicView(role->parts ? role->parts->body : role->asset_id, role->material_id, error);
+			if (created.view == invalid_dynamic_view)
 				throw std::runtime_error(error.describe());
-			it = colonist_views.emplace(colonist.id, ColonistView{ view, colonist.job }).first;
+			if (role->parts)
+				for (const std::string* limb : { &role->parts->leg_left, &role->parts->leg_right,
+						&role->parts->arm_left, &role->parts->arm_right })
+				{
+					const DynamicViewId id = createDynamicView(*limb, role->material_id, error);
+					if (id == invalid_dynamic_view)
+					{
+						destroyColonistView(created);
+						throw std::runtime_error(error.describe());
+					}
+					created.limbs.push_back(id);
+				}
+			it = colonist_views.emplace(colonist.id, std::move(created)).first;
 		}
+		ColonistView& view = it->second;
 		Vector3 position(lerp(colonist.previous_position.x, colonist.position.x, alpha), 0.0f,
 			lerp(colonist.previous_position.z, colonist.position.z, alpha));
 		// Passage axis (C5.2): blend the offsets of the cell the colonist left and the one it
@@ -355,8 +380,54 @@ void ColonyWorld::syncColonists(const ColonySimulation& simulation, float alpha)
 		}
 		position.x += lerp(offset_from.first, offset_to.first, t) * cell;
 		position.z += lerp(offset_from.second, offset_to.second, t) * cell;
-		const float yaw = lerpAngleRad(colonist.previous_yaw, colonist.yaw, alpha);
-		setDynamicViewPose(it->second.view, position, yaw);
+		float target_yaw = lerpAngleRad(colonist.previous_yaw, colonist.yaw, alpha);
+
+		// An Engineer at a construction cell builds (the same rule as countPresentBuilders):
+		// it turns to the blueprint and hammers.
+		bool building = false;
+		if (colonist.state == ColonistState::Working && colonist.reservation.construction &&
+			colonist.route.finished())
+			if (const BuildingRecord* site = simulation.findBuilding(colonist.reservation.building))
+				if (!site->footprint_cells.empty())
+				{
+					Vector3 centre(0.0f, 0.0f, 0.0f);
+					for (Cell c : site->footprint_cells)
+						centre = centre + grid.cellCenter(c);
+					centre = centre * (1.0f / static_cast<float>(site->footprint_cells.size()));
+					const float dx = centre.x - position.x;
+					const float dz = centre.z - position.z;
+					if (dx * dx + dz * dz > 1e-4f)
+						target_yaw = world_transform::yawFromDirection(dx, dz);
+					building = true;
+				}
+
+		const float walked = view.has_last_position
+			? std::sqrt((position.x - view.last_position.x) * (position.x - view.last_position.x) +
+				(position.z - view.last_position.z) * (position.z - view.last_position.z))
+			: 0.0f;
+		// Walking = moving faster than a shuffle; while paused (dt = 0) the weights hold.
+		const bool walking = !building && animation_dt > 0.0f && walked > 0.3f * animation_dt &&
+			walked < 5.0f; // a jump (restart, teleport) is not a step
+		view.last_position = position;
+		view.has_last_position = true;
+		colonist_animation::advance(view.animation, animation_dt, walking ? walked : 0.0f, walking, building);
+		// Smoothed facing: turning to the blueprint (or back to the path) takes a moment.
+		view.display_yaw = lerpAngleRad(view.display_yaw, target_yaw, 1.0f - std::exp(-12.0f * animation_dt));
+		if (animation_dt <= 0.0f && !building)
+			view.display_yaw = target_yaw; // paused or the first frame: follow the simulation
+
+		if (view.limbs.empty())
+		{
+			setDynamicViewPose(view.view, position, view.display_yaw);
+			continue;
+		}
+		using namespace colonist_animation;
+		const Pose pose = evaluate(view.animation);
+		setDynamicViewLocalPose(view.view, bodyMatrix(pose), position, view.display_yaw);
+		setDynamicViewLocalPose(view.limbs[0], legMatrix(pose, Side::Left), position, view.display_yaw);
+		setDynamicViewLocalPose(view.limbs[1], legMatrix(pose, Side::Right), position, view.display_yaw);
+		setDynamicViewLocalPose(view.limbs[2], armMatrix(pose, Side::Left), position, view.display_yaw);
+		setDynamicViewLocalPose(view.limbs[3], armMatrix(pose, Side::Right), position, view.display_yaw);
 	}
 }
 
@@ -566,7 +637,7 @@ void ColonyWorld::clearSimulationViews()
 	for (const auto& [id, view] : colonist_views)
 	{
 		(void)id;
-		destroyDynamicView(view.view);
+		destroyColonistView(view);
 	}
 	colonist_views.clear();
 	for (const auto& [id, view] : building_views)
@@ -587,6 +658,7 @@ void ColonyWorld::clearSimulationViews()
 	selected_colonist = INVALID_COLONIST;
 	ghost = PlacementPreview();
 	clearOverlayLayers();
+	destroyRocketViews();
 }
 
 void ColonyWorld::addCellQuad(std::vector<Vector3>& out, const NavigationGrid& grid, Cell cell, float inset, float lift) const
@@ -830,7 +902,8 @@ bool ColonyWorld::pickColonist(const picking::Ray& ray, ColonistId& out_id, floa
 		const auto record = dynamic_records.find(view.view);
 		if (record == dynamic_records.end() || !record->second.group || !record->second.group->asset)
 			continue;
-		const AssetDefinition& asset = *record->second.group->asset;
+		// Animated colonists pick with the whole suit's box, not the body piece's.
+		const AssetDefinition& asset = view.picking_asset ? *view.picking_asset : *record->second.group->asset;
 		float t = 0.0f;
 		if (picking::intersectPlacedBox(ray, asset.picking_bounds_min, asset.picking_bounds_max,
 				record->second.visual_position, record->second.visual_yaw, t) && t < best)
@@ -949,6 +1022,18 @@ DynamicViewId ColonyWorld::createDynamicView(const std::string& asset_id, const 
 bool ColonyWorld::setDynamicViewPose(DynamicViewId id, const Vector3& gameplay_position, float yaw_radians, float scale,
 	bool on_visual_surface)
 {
+	return poseDynamicView(id, Matrix44(), gameplay_position, yaw_radians, scale, on_visual_surface);
+}
+
+bool ColonyWorld::setDynamicViewLocalPose(DynamicViewId id, const Matrix44& local, const Vector3& gameplay_position,
+	float yaw_radians)
+{
+	return poseDynamicView(id, local, gameplay_position, yaw_radians, 1.0f, true);
+}
+
+bool ColonyWorld::poseDynamicView(DynamicViewId id, const Matrix44& local, const Vector3& gameplay_position,
+	float yaw_radians, float scale, bool on_visual_surface)
+{
 	const auto it = dynamic_records.find(id);
 	if (it == dynamic_records.end())
 		return false;
@@ -957,9 +1042,15 @@ bool ColonyWorld::setDynamicViewPose(DynamicViewId id, const Vector3& gameplay_p
 	const float surface = on_visual_surface ? surface_heights.heightAt(gameplay_position.x, gameplay_position.z) : 0.0f;
 	record.visual_position.set(gameplay_position.x, gameplay_position.y + surface, gameplay_position.z);
 	record.visual_yaw = yaw_radians + group.forward_yaw;
-	group.view->setInstance(record.slot, world_transform::makeInstanceTransform(
+	// Row-vector order: the local (joint) transform first, then the placement.
+	group.view->setInstance(record.slot, local * world_transform::makeInstanceTransform(
 		record.visual_position, record.visual_yaw, Vector3(scale, scale, scale)));
 	return true;
+}
+
+bool ColonyWorld::setDynamicViewMatrix(DynamicViewId id, const Matrix44& local, const Vector3& position, float yaw_radians)
+{
+	return poseDynamicView(id, local, position, yaw_radians, 1.0f, false);
 }
 
 bool ColonyWorld::destroyDynamicView(DynamicViewId id)
@@ -989,6 +1080,8 @@ void ColonyWorld::clearDynamicViews()
 	dynamic_groups.clear();
 	colonist_views.clear();
 	building_views.clear();
+	rocket_view = invalid_dynamic_view;
+	rocket_flames.clear();
 	next_dynamic_id = 1;
 }
 
@@ -1059,10 +1152,21 @@ void ColonyWorld::render(Camera* camera)
 		draw(*view);
 	for (auto& [key, group] : dynamic_groups)
 	{
-		(void)key;
-		if (group.view)
+		if (group.view && key.second != rocket_flame_material_id)
 			draw(*group.view);
 	}
+	// Rocket plume: glowing, so it is added on top of what is behind it (the inner core
+	// shows through the outer flame) and does not hide anything drawn after it.
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glDepthMask(GL_FALSE);
+	for (auto& [key, group] : dynamic_groups)
+	{
+		if (group.view && key.second == rocket_flame_material_id)
+			draw(*group.view);
+	}
+	glDepthMask(GL_TRUE);
+	glDisable(GL_BLEND);
 	renderOverlay(camera);
 }
 
@@ -1083,4 +1187,131 @@ std::size_t ColonyWorld::getInstancedViewCount() const
 	for (const std::unique_ptr<EntityMesh>& view : static_views)
 		count += view->isInstanced() ? 1 : 0;
 	return count;
+}
+
+// ---------------------------------------------------------------------------- rocket landing
+
+namespace
+{
+	// One engine of the shuttle: where its plume hangs from and how big it is.
+	struct Nozzle
+	{
+		float x = 0.0f;
+		float y = 0.0f;
+		float z = 0.0f;
+		float radius = 0.0f;
+		float length = 0.0f;   // plume length at full thrust (metres)
+	};
+
+	std::vector<Nozzle> rocketNozzles()
+	{
+		using namespace rocket_landing;
+		std::vector<Nozzle> nozzles;
+		nozzles.push_back(Nozzle{ 0.0f, main_exit_y, 0.0f, main_exit_radius, 3.4f });
+		const float diagonal = vernier_radius * 0.70710678f;
+		for (const float sx : { 1.0f, -1.0f })
+			for (const float sz : { 1.0f, -1.0f })
+				nozzles.push_back(Nozzle{ sx * diagonal, vernier_exit_y, sz * diagonal, vernier_exit_radius, 1.4f });
+		return nozzles;
+	}
+
+	// Cheap value noise in [0, 1): a new random value 20 times a second, blended smoothly.
+	float flickerNoise(float t, float seed)
+	{
+		auto hash = [](float n) {
+			const float v = std::sin(n * 12.9898f) * 43758.5453f;
+			return v - std::floor(v);
+		};
+		const float step = t * 20.0f;
+		const float i = std::floor(step);
+		const float f = step - i;
+		const float a = hash(i + seed * 17.0f);
+		const float b = hash(i + 1.0f + seed * 17.0f);
+		return a + (b - a) * f * f * (3.0f - 2.0f * f);
+	}
+}
+
+void ColonyWorld::setRocket(const rocket_landing::Pose& pose, float animation_dt)
+{
+	if (!pose.visible)
+	{
+		destroyRocketViews();
+		return;
+	}
+	DataLoadError error;
+	if (rocket_view == invalid_dynamic_view)
+	{
+		rocket_view = createDynamicView(rocket_asset_id, rocket_material_id, error);
+		if (rocket_view == invalid_dynamic_view)
+			throw std::runtime_error(error.describe());
+		rocket_flame_time = 0.0f;
+	}
+	setDynamicViewMatrix(rocket_view, Matrix44(), pose.position, 0.0f);
+
+	const bool lit = pose.throttle > 0.02f;
+	setRocketFlames(lit);
+	if (!lit)
+		return;
+
+	// Animated plume: every nozzle has an outer flame and a bright inner core whose
+	// length and width flicker (two sine waves plus value noise, a different phase per
+	// nozzle) and that spin about their axis, so the low-poly cones shimmer. Near the deck
+	// the plume is cut by the ground and spreads out instead.
+	rocket_flame_time += std::max(animation_dt, 0.0f);
+	const float t = rocket_flame_time;
+	const std::vector<Nozzle> nozzles = rocketNozzles();
+	for (std::size_t k = 0; k < nozzles.size(); ++k)
+	{
+		const Nozzle& nozzle = nozzles[k];
+		const float phase = 1.7f * static_cast<float>(k);
+		const float flicker = 0.80f + 0.08f * std::sin(t * 31.0f + phase) + 0.06f * std::sin(t * 53.0f + phase * 2.3f) +
+			0.16f * flickerNoise(t, phase);
+		const float full_length = nozzle.length * pose.throttle * flicker;
+		const float room = std::max(0.15f, pose.height + nozzle.y);   // to the deck below the nozzle
+		const float length = std::min(full_length, room);
+		const float spread = full_length > room ? 1.0f + 0.9f * std::min(1.0f, (full_length - room) / full_length) : 1.0f;
+		const float width = nozzle.radius * (0.92f + 0.10f * std::sin(t * 41.0f + phase * 1.3f)) *
+			(0.65f + 0.35f * pose.throttle) * spread;
+		for (int layer = 0; layer < 2; ++layer)
+		{
+			const bool inner = layer == 1;
+			const float layer_length = inner ? length * (0.55f + 0.10f * flickerNoise(t * 1.3f, phase + 5.0f)) : length;
+			Matrix44 scale, spin, place;
+			scale.setScale(width, layer_length, width);
+			spin.setRotation(t * (inner ? -9.0f : 7.0f) + phase, Vector3(0.0f, 1.0f, 0.0f));
+			place.setTranslation(nozzle.x, nozzle.y, nozzle.z);
+			setDynamicViewMatrix(rocket_flames[k * 2 + layer], scale * spin * place, pose.position, 0.0f);
+		}
+	}
+}
+
+void ColonyWorld::setRocketFlames(bool lit)
+{
+	if (!lit)
+	{
+		for (DynamicViewId flame : rocket_flames)
+			destroyDynamicView(flame);
+		rocket_flames.clear();
+		return;
+	}
+	if (!rocket_flames.empty())
+		return;
+	const std::size_t count = rocketNozzles().size();
+	for (std::size_t k = 0; k < count; ++k)
+		for (const char* asset : { rocket_flame_outer_asset_id, rocket_flame_inner_asset_id })
+		{
+			DataLoadError error;
+			const DynamicViewId id = createDynamicView(asset, rocket_flame_material_id, error);
+			if (id == invalid_dynamic_view)
+				throw std::runtime_error(error.describe());
+			rocket_flames.push_back(id);
+		}
+}
+
+void ColonyWorld::destroyRocketViews()
+{
+	setRocketFlames(false);
+	if (rocket_view != invalid_dynamic_view)
+		destroyDynamicView(rocket_view);
+	rocket_view = invalid_dynamic_view;
 }
