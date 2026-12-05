@@ -2,7 +2,7 @@
 // their footprint, one Engineer builds while present and keeps the progress when
 // interrupted, mines need their deposit, corridors are dragged as 2-cell strips that grow
 // from the network, no placement encloses part of the outside, the construction suit
-// check, and the shipped 12-colonist start can bootstrap its base without cheats.
+// check, and the shipped 10-colonist start can bootstrap its base without cheats.
 
 #include "test_harness.h"
 
@@ -355,7 +355,7 @@ TEST_CASE("construction: the suit check refuses outdoor blueprints only while th
 	ColonySimulation simulation;
 	if (!start(simulation, covered))
 		return;
-	const BuildingId far_panel = placeOk(simulation, BuildingType::SolarPanel, Cell{ 50, 50 }, 0);
+	const BuildingId far_panel = placeOk(simulation, BuildingType::SolarPanel, Cell{ 56, 50 }, 0);
 	simulation.tick(dt);
 	CHECK(simulation.getUtilities().oxygen_covered);
 	const ColonistRecord* engineer = simulation.findColonist(4);
@@ -369,7 +369,7 @@ TEST_CASE("construction: the suit check refuses outdoor blueprints only while th
 	ColonySimulation no_air;
 	if (!start(no_air, uncovered))
 		return;
-	const BuildingId panel = placeOk(no_air, BuildingType::SolarPanel, Cell{ 50, 50 }, 0);
+	const BuildingId panel = placeOk(no_air, BuildingType::SolarPanel, Cell{ 56, 50 }, 0);
 	no_air.tick(dt);
 	CHECK(!no_air.getUtilities().oxygen_covered);
 	const ColonistRecord* builder = builderOf(no_air, panel);
@@ -446,7 +446,7 @@ TEST_CASE("construction: the shipped start bootstraps its base from cargo (accep
 	// 20 cargo vegetables cover one meal each and the check stops before the second round.
 	while (simulation.getSimulationTime() < 700.0)
 		run(simulation, 1.0f);
-	CHECK_EQ(simulation.countLiving(), 12);
+	CHECK_EQ(simulation.countLiving(), 10);
 	CHECK(simulation.getInventory().get(ResourceType::Vegetables) < 20);   // they did eat
 }
 

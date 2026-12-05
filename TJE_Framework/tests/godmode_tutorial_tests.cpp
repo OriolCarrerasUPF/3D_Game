@@ -77,7 +77,7 @@ TEST_CASE("god mode: building is free and instant while on, normal again when of
 	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);
 	CHECK(simulation.hasGodMode());
 	CHECK(simulation.isBuildingFree());
-	const CommandResult free_panel = simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0));
+	const CommandResult free_panel = simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 56, 48 }, 0));
 	CHECK(free_panel.accepted);
 	const BuildingRecord* panel = lastBuilding(simulation);
 	CHECK(panel && panel->type == BuildingType::SolarPanel && panel->isComplete());
@@ -90,7 +90,7 @@ TEST_CASE("god mode: building is free and instant while on, normal again when of
 			beacon = simulation.apply(GameCommand::placeBuilding(BuildingType::HavenBeacon, Cell{ x, z }, 0)).accepted;
 	CHECK(beacon);
 	CHECK(simulation.hasCompleteBeacon());
-	CHECK(simulation.getOutcome() == Outcome::Playing);   // 12 colonists are not enough
+	CHECK(simulation.getOutcome() == Outcome::Playing);   // 10 colonists are not enough
 
 	CHECK(simulation.apply(GameCommand::setGodMode(false)).accepted);
 	CHECK(!simulation.isBuildingFree());
@@ -108,7 +108,7 @@ TEST_CASE("god mode: H and V are refused while it is off")
 		return;
 	CHECK_EQ(simulation.apply(GameCommand::godFillPopulation()).code, std::string("god_mode_off"));
 	CHECK_EQ(simulation.apply(GameCommand::godWin()).code, std::string("god_mode_off"));
-	CHECK_EQ(simulation.countLiving(), 12);
+	CHECK_EQ(simulation.countLiving(), 10);
 }
 
 TEST_CASE("god mode: colonists up to the victory population, then a free Beacon wins")
@@ -122,8 +122,8 @@ TEST_CASE("god mode: colonists up to the victory population, then a free Beacon 
 	CHECK(filled.accepted);
 	const int needed = simulation.getScenario().victory_population;
 	CHECK_EQ(simulation.countLiving(), needed);
-	CHECK_EQ(static_cast<int>(filled.colonists.size()), needed - 12);
-	CHECK_EQ(simulation.getArkPassengers(), ark - (needed - 12));
+	CHECK_EQ(static_cast<int>(filled.colonists.size()), needed - 10);
+	CHECK_EQ(simulation.getArkPassengers(), ark - (needed - 10));
 	CHECK(simulation.getOutcome() == Outcome::Playing);   // no Beacon yet
 
 	// Every new colonist stands on its own walkable cell outside the domes.
@@ -236,7 +236,7 @@ TEST_CASE("tutorial: steps move on with the player's actions and the colony's bu
 
 	// Buildings placed ahead are counted: the Solar Panel and the Water Extractor steps pass together.
 	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);
-	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0)).accepted);
+	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 56, 48 }, 0)).accepted);
 	bool water = false;
 	for (int z = 40; z < 60 && !water; z += 5)
 		for (int x = 30; x < 50 && !water; x += 5)
@@ -275,7 +275,7 @@ TEST_CASE("tutorial: the base-ready step counts the six life-support buildings")
 		tutorial.skipStep();
 	CHECK_EQ(tutorial.getProgress(simulation), std::string("0/6 complete"));
 	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);
-	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0)).accepted);
+	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 56, 48 }, 0)).accepted);
 	CHECK_EQ(tutorial.getProgress(simulation), std::string("1/6 complete"));
 	CHECK_EQ(tutorial.update(simulation, dt), 0);
 	// Every step's text fits the panel's purpose: a title and an explanation.

@@ -231,7 +231,7 @@ TEST_CASE("shipped data: P07 starting cast, deposit visuals and the 4 x 4 domes"
 	ShippedData& data = shipped();
 	if (!data.ok)
 		return;
-	// The real start (plan C8): 4 Engineers, 6 Miners, 2 Farmers at full needs, on free
+	// The real start (plan C8): 3 Engineers, 6 Miners, 1 Farmer at full needs, on free
 	// cells of the landing cluster. The loader accepts any cast; this test pins the shipped one.
 	int engineers = 0, miners = 0, farmers = 0;
 	std::set<std::pair<int, int>> cells;
@@ -245,10 +245,10 @@ TEST_CASE("shipped data: P07 starting cast, deposit visuals and the 4 x 4 domes"
 		for (const char* need : { "hunger", "thirst", "oxygen" })
 			CHECK_EQ(colonist["needs"][need].get<int>(), 100);
 	}
-	CHECK_EQ(engineers, 4);
+	CHECK_EQ(engineers, 3);
 	CHECK_EQ(miners, 6);
-	CHECK_EQ(farmers, 2);
-	CHECK_EQ(cells.size(), static_cast<std::size_t>(12));
+	CHECK_EQ(farmers, 1);
+	CHECK_EQ(cells.size(), static_cast<std::size_t>(10));
 
 	// Copper is told apart from iron by its model (rock_crystals), not only by a tint.
 	std::string iron_asset, copper_asset;

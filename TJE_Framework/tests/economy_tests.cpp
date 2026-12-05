@@ -598,7 +598,7 @@ TEST_CASE("economy: an Engineer that cannot reach a blueprint keeps processing")
 	// Close the only door: a Solar Panel blueprint outside cannot be reached, so nobody is
 	// called away and production never stops (no release/re-take loop).
 	CHECK(simulation.setDoorOpen(0, false));
-	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 50 }, 0)).accepted);
+	CHECK(simulation.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 56, 50 }, 0)).accepted);
 	processor = first(simulation, BuildingType::AuriteProcessor);   // placing reallocates the records
 	const long long cycles = processor->cycles_completed;
 	for (int second = 0; second < 30; ++second)

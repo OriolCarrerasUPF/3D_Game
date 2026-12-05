@@ -34,6 +34,40 @@
       ],
       "blocksNavigation": true,
       "materialId": "resource_copper"
+    },
+    {
+      "id": "iron_deposit_2_10_50",
+      "assetId": "iron_deposit",
+      "position": [
+        -20.0385,
+        0.0,
+        19.9551
+      ],
+      "rotationYDegrees": 0.0,
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "blocksNavigation": true,
+      "materialId": "resource"
+    },
+    {
+      "id": "copper_deposit_2_50_50",
+      "assetId": "copper_deposit",
+      "position": [
+        19.8653,
+        0.0,
+        20.1432
+      ],
+      "rotationYDegrees": 0.0,
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "blocksNavigation": true,
+      "materialId": "resource_copper"
     }
   ]
 }

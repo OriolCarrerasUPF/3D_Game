@@ -3,7 +3,9 @@
   "grid": {"width": 64, "height": 64, "cellSize": 1.0, "originXZ": [-32.0, -32.0]},
   "deposits": [
     {"id": "iron_deposit", "resource": "iron", "cell": [8, 12]},
-    {"id": "copper_deposit", "resource": "copper", "cell": [55, 12]}
+    {"id": "copper_deposit", "resource": "copper", "cell": [55, 12]},
+    {"id": "iron_deposit_2", "resource": "iron", "cell": [10, 50]},
+    {"id": "copper_deposit_2", "resource": "copper", "cell": [50, 50]}
   ],
   "staticBlockers": [],
   "initialColonists": [

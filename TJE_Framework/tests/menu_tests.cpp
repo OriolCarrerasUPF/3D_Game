@@ -313,7 +313,7 @@ TEST_CASE("objectives: progress towards the Beacon, its Aurite and the populatio
 	CHECK_EQ(goal.aurite, 0);
 	CHECK_EQ(goal.aurite_needed, shippedDefinitions().buildings.find(BuildingType::HavenBeacon)->cost[ResourceType::Aurite]);
 	CHECK_EQ(goal.aurite_needed, 300);
-	CHECK_EQ(goal.living, 12);
+	CHECK_EQ(goal.living, 10);
 	CHECK_EQ(goal.population_needed, 100);
 
 	// A Beacon blueprint, part built, then complete.
@@ -363,7 +363,7 @@ TEST_CASE("restart: a restarted simulation is exactly a fresh start")
 		if (building.type == BuildingType::LandingPad)
 			pad = building.id;
 	CHECK(played.apply(GameCommand::callRocket(pad)).accepted);
-	CHECK(played.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 52, 48 }, 0)).accepted);
+	CHECK(played.apply(GameCommand::placeBuilding(BuildingType::SolarPanel, Cell{ 56, 48 }, 0)).accepted);
 	run(played, 90.0f);
 	CHECK(played.getColonists().size() == 26u);
 
@@ -397,7 +397,7 @@ TEST_CASE("restart: after a defeat the colony starts again")
 	if (!start(simulation, clean))
 		return;
 	CHECK(simulation.getOutcome() == Outcome::Playing);
-	CHECK_EQ(simulation.countLiving(), 12);
+	CHECK_EQ(simulation.countLiving(), 10);
 	CHECK_NEAR(simulation.getSimulationTime(), 0.0, 1e-9);
 	CHECK(simulation.apply(GameCommand::setGodMode(true)).accepted);   // orders work again
 	run(simulation, 5.0f);

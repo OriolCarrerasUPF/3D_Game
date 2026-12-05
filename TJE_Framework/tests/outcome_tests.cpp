@@ -130,7 +130,7 @@ TEST_CASE("outcome: the Ark fields of scenario.json are required and checked")
 	CHECK(loaded.scenario.arrival_default_job == Job::Engineer);
 	CHECK_EQ(loaded.scenario.rocket_batch_size, 10);
 	CHECK_EQ(loaded.scenario.victory_population, 100);
-	CHECK_EQ(static_cast<int>(loaded.scenario.initial_colonists.size()) + loaded.scenario.ark_passengers, 200);
+	CHECK_EQ(static_cast<int>(loaded.scenario.initial_colonists.size()) + loaded.scenario.ark_passengers, 198);
 
 	for (const char* key : { "arkPassengers", "arrivalDefaultJob", "rocketBatchSize", "victoryPopulation" })
 	{
@@ -164,13 +164,13 @@ TEST_CASE("outcome: the name pool must cover the initial colonists and every pas
 	CHECK(start(shipped, loadDoc("data/arkfall/scenario.json")));
 	CHECK_EQ(shipped.getArkPassengers(), 188);
 
-	// One passenger more than the 200 names: refused at start, nothing is left half built.
+	// 10 colonists + 191 passengers is one more than the 200 names: refused at start, nothing is left half built.
 	Json doc = loadDoc("data/arkfall/scenario.json");
-	doc["arkPassengers"] = 189;
+	doc["arkPassengers"] = 191;
 	ColonySimulation too_many;
 	std::string error;
 	CHECK(!start(too_many, doc, &error));
-	CHECK(error.find("name pool") != std::string::npos && error.find("189 Ark passengers") != std::string::npos);
+	CHECK(error.find("name pool") != std::string::npos && error.find("191 Ark passengers") != std::string::npos);
 	CHECK(!too_many.isInitialized());
 }
 
@@ -389,7 +389,7 @@ TEST_CASE("outcome: deaths never refill the Ark")
 		return;
 	run(simulation, 2.0f);
 	CHECK(simulation.findColonist(1)->state == ColonistState::Dead);
-	CHECK_EQ(simulation.countLiving(), 11);
+	CHECK_EQ(simulation.countLiving(), 9);
 	CHECK_EQ(simulation.getArkPassengers(), 188);
 	CHECK(!simulation.isGameOver());
 }
@@ -399,7 +399,7 @@ TEST_CASE("outcome: defeat when the last colonist dies, then the colony is froze
 	Json doc = loadDoc("data/arkfall/scenario.json");
 	for (Json& colonist : doc["initialColonists"])
 		colonist["needs"]["oxygen"] = 1.0;
-	doc["initialColonists"][11]["needs"]["oxygen"] = 3.0;   // the last survivor lasts a little longer
+	doc["initialColonists"][9]["needs"]["oxygen"] = 3.0;   // the last survivor lasts a little longer
 	ColonySimulation simulation;
 	if (!start(simulation, doc))
 		return;
